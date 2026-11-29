@@ -45,6 +45,8 @@ public:
 
     const SimulationConfig& config() const noexcept;
     WorldView world() const noexcept;
+    /// Sorted candidate pairs from the latest tick. Borrow until the next step or reset.
+    std::span<const CollisionPair> candidates() const noexcept;
     /// Contacts detected during the latest tick, before response. Borrow until the next step or reset.
     std::span<const Contact> contacts() const noexcept;
     SimulationSnapshot snapshot() const;

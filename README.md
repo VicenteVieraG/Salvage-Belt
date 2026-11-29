@@ -2,11 +2,11 @@
 
 Salvage Belt is a 3D collision simulation built for the *Análisis y Diseño de Algoritmos* course at ITESO. Its asteroid belt doubles as a benchmark: how does the cost of finding collisions change when the same bodies fly through open space, gather in clusters, or crowd into a small volume?
 
-The C++ core models asteroids as spheres and debris as axis-aligned boxes. Three broad-phase algorithms generate candidate pairs: brute force, k-d tree, and sweep and prune. All three use the same contact tests and physics. The headless CLI lets you compare them on the same seeded world, and the terminal dashboard lets you inspect live runs and saved reports.
+The desktop application offers a rescue flight through Saturn’s rings and a separate Algorithm Explorer. The C++ core models asteroids as spheres and debris as axis-aligned boxes. Three broad-phase algorithms generate candidate pairs: brute force, k-d tree, and sweep and prune. All three use the same contact tests and physics. The headless CLI lets you compare them on the same seeded world, and the terminal dashboard lets you inspect live runs and saved reports.
 
 ## Build
 
-Use CMake 3.30 or newer, Ninja, Git, and a C/C++ toolchain with C++26 mode and a recent standard library. The Linux build has been verified with GCC 15.2 and CMake 4.2.3. The commands below use a Release build for benchmarking.
+Use CMake 3.30 or newer, Ninja, Git, and a C/C++ toolchain with C++23 mode and a recent standard library. The Linux build has been verified with GCC 15.2 and CMake 4.2.3. The commands below use a Release build for benchmarking.
 
 ### Get the source
 
@@ -41,12 +41,12 @@ cmake --build build --parallel
 On Ubuntu 26.04, install the prerequisites, then configure and compile from the repository root:
 
 ```bash
-sudo apt install git cmake ninja-build gcc-15 g++-15
+sudo apt install git cmake ninja-build gcc-15 g++-15 libgl1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc-15 -DCMAKE_CXX_COMPILER=g++-15
 cmake --build build --parallel
 ```
 
-On other distributions, install equivalent packages and use the names of the installed compilers. To build only the benchmark executable, append `--target salvage-headless` to the build command.
+On other distributions, install equivalent packages and use the names of the installed compilers. Configure with `-DSALVAGE_BUILD_VISUALIZER=OFF` to build on a machine without graphics dependencies. To build only the benchmark executable, also pass `--target salvage-headless` to the build command.
 
 ## Run
 
@@ -54,7 +54,8 @@ The Ninja build places the executables in `build/bin`. Run the following command
 
 | Task | Linux | Windows PowerShell |
 | --- | --- | --- |
-| Run one simulation step and print body, candidate, and contact counts | `./build/bin/Salvage_Belt` | `.\build\bin\Salvage_Belt.exe` |
+| Open the Salvage Belt main menu | `./build/bin/Salvage_Belt` | `.\build\bin\Salvage_Belt.exe` |
+| Run one simulation tick without a window | `./build/bin/Salvage_Belt --summary` | `.\build\bin\Salvage_Belt.exe --summary` |
 | Benchmark all three algorithms with default settings | `./build/bin/salvage-headless` | `.\build\bin\salvage-headless.exe` |
 | Open the live terminal dashboard with 256 bodies | `./build/bin/salvage-analytics --bodies 256` | `.\build\bin\salvage-analytics.exe --bodies 256` |
 
@@ -94,6 +95,38 @@ This runs 12 variants: three algorithms × two scenarios × two worker counts. R
 
 Algorithms, scenarios, seeds, body counts, and worker counts accept comma-separated lists. Quote each list as one argument. Use `--json -` or `--csv -` to write one export to standard output while the human-readable summary goes to standard error. Run `salvage-headless --help` using the executable path above for the full option reference.
 
-## Salvage Belt visualizer (upcoming)
+## Salvage Belt visualizer
 
-The planned raylib visualizer will share the simulation core with the CLI. A third-person view will follow a salvage ship through the belt, while a free-camera sandbox will show k-d tree partitions, candidate pairs, and live metrics. Selecting another algorithm will restart the scene with the same settings and seed so its behavior can be compared from the same starting point.
+Open the **Rescue flight** or the **Algorithm Explorer** from the main menu. Pass `--rescue` or `--sandbox` to enter either mode directly. The build places the assets alongside the executable, so you can launch it from any working directory.
+
+### Rescue flight
+
+1. Follow the wreck beacon through the belt. Use the closing-speed readout to judge your approach.
+2. Brake near the merchant wreck and match the alignment readouts. Aim to keep the lateral offset within 2.6 world units, the height error within 1.3, heading and pitch within 18°, and ship speed at or below 2.25 units/s.
+3. Press **F** when the HUD says **Ready to extract**. The docking rig holds the ship in position as the lift retrieves the evacuation pod. When the crew is aboard, you can fly clear or restart.
+
+The ship bounces off hazards. If a collision knocks it out of position during extraction, fly back into the docking window and try again.
+
+### Algorithm Explorer
+
+Select **Brute force**, **K-d tree**, or **Sweep and prune**. Each change cold-starts the active field with the same seed, body count, density, and drift. The field stays paused at tick zero for inspection. Edit **Next run** and select **Apply field and restart** to use new settings. **Reset** reloads the active settings. The free camera is the default in the Explorer. The follow camera tracks body zero while the field runs.
+
+The overlay checkboxes show colliders, AABBs, candidate links, contact points and normals, and the active index. Sweep and prune draws X-axis intervals. The k-d tree draws the split planes of the BSP. The displayed limits apply to rendering. Live timings include the cost of collision detection and the complete simulation tick as observed in the desktop process. Use the headless CLI for controlled measurements.
+
+| Input | Action |
+| --- | --- |
+| **WASD**, **Q/E** | Thrust or move in the free camera. Q descends and E ascends. |
+| Hold **right mouse** and move, or use **arrow keys** | Steer the ship or look around in the free camera. |
+| **Space** | Brake in rescue flight or pause/resume in the Explorer. |
+| **F** | Latch the docking rig when aligned in the chase camera. |
+| **P**, **N**, **R** | Pause/resume, advance one tick while paused, or restart. |
+| **Tab**, **Home**, **Shift** | Switch cameras, reframe the free camera, or boost free-camera speed. |
+| **M**, **Esc** | Toggle sound or return to the menu. Esc also exits the menu. |
+
+Rescue flight accepts piloting input in the chase camera. Free-camera movement is independent of the simulation and works while paused.
+
+## Documentation and tests
+
+Run `cmake --build build --target docs` with Doxygen installed to generate `docs/html/index.html`. The [simulation design](docs/Simulation.md) documents generation, geometry, response, and lifecycle. The [benchmark results](docs/benchmarks/Results.md) include the protocol and raw measurements.
+
+Configure with `-DBUILD_TESTS=ON`, rebuild, and run `ctest --test-dir build --output-on-failure` for the geometry, differential detection, benchmark, terminal, and visual-session tests.

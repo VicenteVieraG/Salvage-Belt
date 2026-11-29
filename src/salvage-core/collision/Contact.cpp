@@ -1,4 +1,7 @@
-/** @file @brief Narrow-phase geometry for the supported collider pairs. */
+/**
+ * @file
+ * @brief Narrow-phase geometry for the supported collider pairs.
+ */
 #include "salvage-core/collision/Contact.hpp"
 
 #include <algorithm>

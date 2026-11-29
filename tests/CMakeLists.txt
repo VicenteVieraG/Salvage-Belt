@@ -10,6 +10,12 @@ if(BUILD_TESTS)
         target_enable_sanitizers(tests)
         target_compile_definitions(tests PRIVATE SALVAGE_ENABLE_THREADS=$<BOOL:${SALVAGE_ENABLE_THREADS}>)
 
+        if(TARGET salvage-visual-session)
+            target_sources(tests PRIVATE VisualSessionTests.cpp)
+            target_link_libraries(tests PRIVATE salvage-visual-session)
+            add_test(NAME salvage-visual.summary COMMAND Salvage_Belt --summary)
+        endif()
+
         if(BUILD_TESTS_WITH_MAIN)
             target_sources(tests PRIVATE main.cpp)
             target_link_libraries(tests PUBLIC Catch2::Catch2)

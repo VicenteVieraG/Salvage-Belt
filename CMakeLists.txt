@@ -2,7 +2,7 @@
 cmake_minimum_required(VERSION 3.30)
 
 # Project name, version and languages
-project(Salvage_Belt VERSION 0.6.0 LANGUAGES C CXX)
+project(Salvage_Belt VERSION 0.6.1 LANGUAGES C CXX)
 
 # Configure build options
 set(CMAKE_CXX_STANDARD 26)
@@ -20,6 +20,7 @@ set(SANITIZER_PRESET "default" CACHE STRING "Default sanitizer preset used by sa
 set_property(CACHE SANITIZER_PRESET PROPERTY STRINGS default debug thread memory leak)
 
 # Options
+option(SALVAGE_BUILD_VISUALIZER "Build the raylib rescue flight and Algorithm Explorer." ${PROJECT_IS_TOP_LEVEL})
 option(SALVAGE_BUILD_HEADLESS "Build the headless benchmark library and CLI." ${PROJECT_IS_TOP_LEVEL})
 option(SALVAGE_BUILD_ANALYTICS "Build the interactive terminal dashboard." ${PROJECT_IS_TOP_LEVEL})
 option(SALVAGE_ENABLE_THREADS "Enable the persistent CPU worker pool." ON)

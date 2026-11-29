@@ -45,7 +45,7 @@ Json environment() {
     if (pages > 0 && bytes > 0) host["ram_bytes"] = static_cast<std::uint64_t>(pages) * bytes;
 #endif
     return {{"project_version", build::version}, {"revision_at_configure", build::revision},
-            {"compiler", build::compiler}, {"configuration", build::configuration}, {"cxx_standard", 26},
+            {"compiler", build::compiler}, {"configuration", build::configuration}, {"cxx_standard", build::cxxStandard},
             {"cxx_flags", build::flags}, {"ipo", build::ipo}, {"threads_enabled", build::threads}, {"host", host}};
 }
 
