@@ -80,7 +80,8 @@ SceneRenderer::SceneRenderer(const std::string& root) : sky_(root) {
     rocks_ = {loadModel(models + "asteroid-cratered.glb"), loadModel(models + "asteroid-ice.glb"),
               loadModel(models + "asteroid-iron.glb")};
     debris_ = {loadModel(models + "debris-avionics-rack.glb"), loadModel(models + "debris-cargo-pod.glb"),
-               loadModel(models + "debris-drive-core.glb")};
+               loadModel(models + "debris-drive-core.glb"), loadModel(models + "debris-l-bracket.glb"),
+               loadModel(models + "debris-u-yoke.glb")};
     ship_ = loadModel(models + "fleet-rescue.glb");
     wreck_ = loadModel(models + "merchant-wreck.glb");
     pod_ = loadModel(models + "evacuation-pod.glb");
@@ -115,10 +116,14 @@ void SceneRenderer::field(const Camera3D& camera, core::WorldView world, std::si
         if (distanceSquared > 950.0f * 950.0f || Vector3DotProduct(cameraAim, offset) < -8.0f) continue;
         const auto extents = asVector(getExtents(body.getCollider()));
         const auto id = body.getId();
-        const auto style = id % rocks_.size();
         const auto size = std::max({extents.x, extents.y, extents.z});
         const bool rock = std::holds_alternative<SphereCollider>(body.getCollider());
-        auto baseColor = rock ? rockColors[style] : debrisColors[style];
+        const auto* compound = std::get_if<CompundCollider>(&body.getCollider());
+        auto style = id % (rock ? rocks_.size() : debris_.size());
+        // Rescue scenes reassign IDs after filtering. Keep the mesh matched to the actual collider.
+        if (compound) style = compound->profile == CompundCollider::Profile::lBracket ? 3 : 4;
+        else if (!rock && style >= 3) style = id % 3;
+        auto baseColor = rock ? rockColors[style] : debrisColors[id % debrisColors.size()];
         Color tint = WHITE;
         if (!treeBodies.empty()) {
             switch (treeBodies[id]) {
@@ -142,6 +147,10 @@ void SceneRenderer::field(const Camera3D& camera, core::WorldView world, std::si
             else DrawModelEx(debris_[style], position, {0, 1, 0}, 0, Vector3Scale(extents, 2), tint);
         } else if (rock) {
             DrawSphereEx(position, extents.x * 0.86f, 4, 6, distantColor);
+        } else if (compound) {
+            compound->forEachBox(body.getPosition(), [&](const AABB& box) {
+                DrawCubeV(asVector((box.min + box.max) * 0.5), asVector(box.max - box.min), distantColor);
+            });
         } else {
             DrawCubeV(position, Vector3Scale(extents, 1.83f), distantColor);
         }
@@ -211,6 +220,10 @@ void SceneRenderer::overlays(const core::Simulation& simulation, const Overlays&
             if (options.shapes) {
                 if (const auto* sphere = std::get_if<core::SphereCollider>(&body.getCollider())) {
                     DrawSphereWires(position, static_cast<float>(sphere->radius), 7, 10, Fade(palette::cyan, 0.64f));
+                } else if (const auto* compound = std::get_if<CompundCollider>(&body.getCollider())) {
+                    compound->forEachBox(body.getPosition(), [&](const AABB& box) {
+                        DrawBoundingBox(asBox(box), palette::cyan);
+                    });
                 } else {
                     DrawCubeWiresV(position, Vector3Scale(asVector(getExtents(body.getCollider())), 2), palette::cyan);
                 }

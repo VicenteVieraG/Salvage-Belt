@@ -2,7 +2,7 @@
 cmake_minimum_required(VERSION 3.30)
 
 # Project name, version and languages
-project(Salvage_Belt VERSION 1.0.1 LANGUAGES C CXX)
+project(Salvage_Belt VERSION 1.0.2 LANGUAGES C CXX)
 
 # Configure build options
 set(CMAKE_CXX_STANDARD 26)

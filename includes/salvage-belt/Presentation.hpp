@@ -68,7 +68,8 @@ public:
 private:
     RingSky sky_;
     Texture2D guidance_{};
-    std::array<Model, 3> rocks_{}, debris_{};
+    std::array<Model, 3> rocks_{};
+    std::array<Model, 5> debris_{};
     Model ship_{}, wreck_{}, pod_{};
 };
 

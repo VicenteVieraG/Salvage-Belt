@@ -119,7 +119,7 @@ private:
         const auto& v = variant();
         const auto& scene = currentCase().scene;
         const auto& p = report_.protocol;
-        Elements settings{text(std::format(" {} spheres, {} boxes   ", scene.asteroids, scene.debris)),
+        Elements settings{text(std::format(" {} asteroids, {} debris   ", scene.asteroids, scene.debris)),
                           text(std::format("{}   ", displayText(p.response)))};
         if (!p.scale.empty()) settings.push_back(text(std::format("Fixed {}   ", displayText(p.scale))));
         settings.push_back(text(std::format("Step {:.3g} ms", 1e3 * p.fixedStep)));

@@ -72,6 +72,15 @@ TEST_CASE("Seeded generation is deterministic and returns disjoint, contained bo
         const auto& b = initial.bodies[i];
         REQUIRE(b.getId() == i);
         REQUIRE(std::holds_alternative<SphereCollider>(b.getCollider()) == (i < field.asteroids));
+        if (i >= field.asteroids) {
+            const auto* compound = std::get_if<CompundCollider>(&b.getCollider());
+            if (i % 5 < 3) REQUIRE(std::holds_alternative<BoxCollider>(b.getCollider()));
+            else {
+                REQUIRE(compound);
+                REQUIRE(compound->profile == (i % 5 == 3 ? CompundCollider::Profile::lBracket
+                                                         : CompundCollider::Profile::uYoke));
+            }
+        }
         const auto& box = b.aabb();
         for (const auto axis : {&Vec3::x, &Vec3::y, &Vec3::z}) {
             REQUIRE(box.min.*axis >= field.spawnBounds.min.*axis);
@@ -278,4 +287,28 @@ TEST_CASE("Discrete steps may miss a fast crossing between sampled positions") {
     simulation.step();
     REQUIRE(simulation.metrics().detection.contacts == 0);
     REQUIRE(simulation.world().bodies[0].getPosition().x == 4);
+}
+
+TEST_CASE("A sphere traverses a yoke opening and rebounds from its inner base with every broad phase") {
+    const Material elastic{1, 0};
+    for (auto algorithm : {Algorithm::bruteForce, Algorithm::kdTree, Algorithm::sweepAndPrune}) {
+        SimulationConfig config;
+        config.algorithm = algorithm;
+        config.fixedStep = 0.125;
+        config.scene = std::vector<Body>{
+            Body{{}, {}, 0, CompundCollider{CompundCollider::Profile::uYoke, {1, 1, 1}}, elastic},
+            Body{{0, 1.25, 0}, {0, -4, 0}, 1, SphereCollider{0.25}, elastic}
+        };
+        Simulation simulation(config);
+        for (int tick = 0; tick < 2; ++tick) {
+            simulation.step();
+            REQUIRE(simulation.candidates().size() == 1);
+            REQUIRE(simulation.contacts().empty());
+            REQUIRE(simulation.world().bodies[1].getVelocity().y == -4);
+        }
+        simulation.step();
+        REQUIRE(simulation.contacts().size() == 1);
+        REQUIRE(simulation.contacts().front().normal == Vec3{0, 1, 0});
+        REQUIRE(simulation.world().bodies[1].getVelocity().y == Approx(4));
+    }
 }

@@ -43,6 +43,11 @@ void validate(const Body& body) {
         || !e.finite() || e.x < 0 || e.y < 0 || e.z < 0
         || !body.aabb().min.finite() || !body.aabb().max.finite())
         throw std::invalid_argument("Invalid initial body state");
+    if (const auto* compound = std::get_if<CompundCollider>(&body.getCollider())) {
+        using enum CompundCollider::Profile;
+        if (compound->profile != lBracket && compound->profile != uYoke)
+            throw std::invalid_argument("Invalid compound collider profile");
+    }
     validate(body.getMaterial());
 }
 
@@ -83,7 +88,14 @@ void generate(std::vector<Body>& bodies, const FieldSettings& field, std::uint64
             rng.state = mix(seed + i);
             Collider shape;
             if (i < field.asteroids) shape = SphereCollider{rng.draw(field.extent)};
-            else shape = BoxCollider{{rng.draw(field.extent), rng.draw(field.extent), rng.draw(field.extent)}};
+            else {
+                const Vec3 half{rng.draw(field.extent), rng.draw(field.extent), rng.draw(field.extent)};
+                switch (i % 5) {
+                case 3: shape = CompundCollider{CompundCollider::Profile::lBracket, half}; break;
+                case 4: shape = CompundCollider{CompundCollider::Profile::uYoke, half}; break;
+                default: shape = BoxCollider{half}; break;
+                }
+            }
             const Vec3 velocity{rng.draw(field.velocity), rng.draw(field.velocity), rng.draw(field.velocity)};
             bodies[i] = Body{static_cast<BodyId>(i), {}, velocity, rng.draw(field.inverseMass), shape, field.material};
             place(bodies[i], rng, field.spawnBounds);

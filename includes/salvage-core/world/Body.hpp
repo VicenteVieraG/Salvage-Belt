@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <variant>
+#include "CompundCollider.hpp"
 #include "../physics/AABB.hpp"
 #include "../physics/Vec3.hpp"
 #include "../physics/Material.hpp"
@@ -30,7 +31,8 @@ namespace salvage::core {
     /// @brief Supported collision shapes.
     using Collider = std::variant<
         SphereCollider,
-        BoxCollider
+        BoxCollider,
+        CompundCollider
     >;
 
     /**
@@ -51,6 +53,11 @@ namespace salvage::core {
      */
     constexpr Vec3 getExtents(const BoxCollider& box) noexcept {
         return box.halfExtents;
+    }
+
+    /// @brief Get the half-size enclosing all boxes of the compound.
+    constexpr Vec3 getExtents(const CompundCollider& compound) noexcept {
+        return compound.halfExtents;
     }
 
     /// @brief Dispatch to the active collider to read its half-size.

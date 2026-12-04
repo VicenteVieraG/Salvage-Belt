@@ -90,13 +90,13 @@ std::expected<Options, int> parseOptions(int argc, char** argv) {
             auto n = unsignedDecimal<std::size_t>(item);
             return Counts{.asteroids = n - n / 2, .debris = n / 2};
         });
-    }, "Total bodies, split between spheres and boxes")->type_name("LIST")->default_str("128");
+    }, "Total bodies, split between asteroids and debris")->type_name("LIST")->default_str("128");
 
     // CLI11 recognizes C-style integer prefixes. Benchmark counts use base ten, including leading zeros.
     const auto decimal = [](const std::string& value) { return std::to_string(unsignedDecimal<std::size_t>(value)); };
     auto* asteroids = app.add_option("--asteroids", counts.asteroids, "Sphere count")
         ->capture_default_str()->transform(decimal);
-    auto* debris = app.add_option("--debris", counts.debris, "Box count")
+    auto* debris = app.add_option("--debris", counts.debris, "Debris count")
         ->capture_default_str()->transform(decimal);
     bodies->excludes(asteroids, debris);
     app.add_option("--warmup", options.warmup, "Unmeasured ticks per cold start")->capture_default_str()->transform(decimal);

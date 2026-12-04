@@ -20,6 +20,8 @@ std::uint64_t fingerprint(std::span<const Body> bodies) {
     for (const auto& b : bodies) {
         mix(b.getId());
         mix(b.getCollider().index());
+        if (const auto* compound = std::get_if<CompundCollider>(&b.getCollider()))
+            mix(static_cast<std::uint64_t>(compound->profile));
         vector(getExtents(b.getCollider()));
         vector(b.getPosition());
         vector(b.getVelocity());

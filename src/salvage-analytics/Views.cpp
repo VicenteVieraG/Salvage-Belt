@@ -49,6 +49,8 @@ Element stepHistory(const std::deque<core::Duration>& history, bool showGraph) {
 }
 
 std::string_view shape(const core::Body& body) {
+    if (const auto* compound = std::get_if<core::CompundCollider>(&body.getCollider()))
+        return compound->profile == core::CompundCollider::Profile::lBracket ? "L-bracket" : "U-yoke";
     return std::holds_alternative<core::SphereCollider>(body.getCollider()) ? "Sphere" : "Box";
 }
 

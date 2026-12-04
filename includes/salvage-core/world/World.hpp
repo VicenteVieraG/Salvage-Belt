@@ -21,7 +21,7 @@ struct Range {
 
 struct FieldSettings {
     std::size_t asteroids{64}; ///< Spheres, first in ID order.
-    std::size_t debris{64};    ///< Axis-aligned boxes.
+    std::size_t debris{64};    ///< Boxes, L-brackets, and U-yokes.
     AABB spawnBounds{{-24, -24, -24}, {24, 24, 24}};
     Range extent{0.5, 1.5};    ///< Radius or half-size along each box axis.
     Range velocity{-4, 4};     ///< Independent components, in world units per second.

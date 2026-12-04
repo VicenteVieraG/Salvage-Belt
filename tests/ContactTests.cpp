@@ -117,3 +117,37 @@ TEST_CASE("Zero-size shapes produce finite contacts", "[core][contact]") {
         }
     }
 }
+
+TEST_CASE("Bracket and yoke contacts follow the scaled rails and leave their openings free", "[core][contact]") {
+    using enum CompundCollider::Profile;
+    const Vec3 origin{8, -3, 5};
+    for (auto profile : {lBracket, uYoke}) {
+        const Body debris{20, origin, {}, 0, CompundCollider{profile, {2, 1, 3}}};
+        requireVector(debris.aabb().min, {6, -4, 2});
+        requireVector(debris.aabb().max, {10, -2, 8});
+        for (const Collider probeShape : {Collider{SphereCollider{0.125}}, Collider{BoxCollider{{0.125, 0.125, 0.125}}},
+                                          Collider{CompundCollider{lBracket, {0.125, 0.125, 0.125}}}}) {
+            Body probe{10, origin, {}, 1, probeShape};
+            REQUIRE(overlaps(probe.aabb(), debris.aabb()));
+            REQUIRE_FALSE(detectContact(probe, debris));
+            REQUIRE_FALSE(detectContact(debris, probe));
+
+            const double leftFace = profile == lBracket ? -0.64 : -0.96;
+            probe.setPosition(origin + Vec3{leftFace + 0.1, 0.5, 0});
+            requireContact(probe, debris, {-1, 0, 0}, 0.025);
+            const double bottomFace = profile == lBracket ? -0.32 : -0.46;
+            probe.setPosition(origin + Vec3{0, bottomFace + 0.1, 0});
+            requireContact(probe, debris, {0, -1, 0}, 0.025);
+            probe.setPosition(origin + Vec3{1.75, 0.5, 3.125});
+            if (profile == uYoke) requireContact(probe, debris, {0, 0, -1}, 0);
+            else REQUIRE_FALSE(detectContact(probe, debris));
+        }
+    }
+}
+
+TEST_CASE("Tied child contacts select the same world point in either query order", "[core][contact]") {
+    using enum CompundCollider::Profile;
+    const Body first{1, {}, {}, 1, CompundCollider{lBracket, {1, 1, 1}}};
+    const Body second{2, {0, 0, 1.75}, {}, 1, CompundCollider{uYoke, {1, 1, 1}}};
+    requireContact(first, second, {0, 0, 1}, 0.25);
+}

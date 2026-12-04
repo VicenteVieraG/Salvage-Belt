@@ -190,7 +190,7 @@ def main(executable):
         assert "Tick 1 " in resize_frame(master, 45, 20)[0]
         os.write(master, b"g3[")
         frame = "\n".join(resize_frame(master, 44, 20))
-        assert "Individuals report" in frame and "Tick 1" in frame and "Body #4 · Box" in frame
+        assert "Individuals report" in frame and "Tick 1" in frame and "Body #4 · U-yoke" in frame
         assert "No contacts for this body" in frame and "Position" in frame
 
     with terminal(executable, "--bodies", "8192") as master:

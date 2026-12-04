@@ -33,9 +33,8 @@ namespace salvage::core {
                 (firstPoint + secondPoint) * 0.5, radius - distance};
         }
 
-        std::optional<Contact> sphereBox(const Body& sphere, const Body& box, double radius) noexcept {
+        std::optional<Contact> sphereBox(const Body& sphere, double radius, BodyId boxId, const AABB& bounds) noexcept {
             const Vec3 center = sphere.getPosition();
-            const AABB& bounds = box.aabb();
             Vec3 closest{
                 std::clamp(center.x, bounds.min.x, bounds.max.x),
                 std::clamp(center.y, bounds.min.y, bounds.max.y),
@@ -53,37 +52,31 @@ namespace salvage::core {
             } else {
                 // Center inside/on the box: use the nearest exit face. The sphere
                 // must move opposite the contact normal to leave that face.
-                const Vec3 half = std::get<BoxCollider>(box.getCollider()).halfExtents;
-                const Vec3 offset = center - box.getPosition();
-                const std::array<double, 3> offsets{offset.x, offset.y, offset.z};
+                const auto lower = center - bounds.min;
+                const auto upper = bounds.max - center;
                 const std::array<double, 3> distances{
-                    half.x - std::abs(offset.x), half.y - std::abs(offset.y), half.z - std::abs(offset.z)};
+                    std::min(lower.x, upper.x), std::min(lower.y, upper.y), std::min(lower.z, upper.z)};
                 const auto axis = static_cast<std::size_t>(std::min_element(distances.begin(), distances.end()) - distances.begin());
-                const Vec3 outward = axes[axis] * direction(offsets[axis], sphere.getId(), box.getId());
-                const double faceDistance = std::max(0.0, distances[axis]);
+                const Vec3 outward = axes[axis] * direction((lower - upper).dot(axes[axis]), sphere.getId(), boxId);
+                const double faceDistance = distances[axis];
                 normal = outward * -1.0;
                 closest = center + outward * faceDistance;
                 penetration = radius + faceDistance;
             }
-            return Contact{sphere.getId(), box.getId(), normal,
+            return Contact{sphere.getId(), boxId, normal,
                 (center + normal * radius + closest) * 0.5, penetration};
         }
 
-        std::optional<Contact> boxBox(const Body& first, const Body& second) noexcept {
-            if (!overlaps(first.aabb(), second.aabb())) return std::nullopt;
-            const Vec3 delta = second.getPosition() - first.getPosition();
-            const Vec3 extents = std::get<BoxCollider>(first.getCollider()).halfExtents
-                + std::get<BoxCollider>(second.getCollider()).halfExtents;
-            // Sum of extents minus center distance also gives the correct escape
-            // distance for containment, unlike the intersection interval length.
-            const std::array<double, 3> depths{
-                extents.x - std::abs(delta.x), extents.y - std::abs(delta.y), extents.z - std::abs(delta.z)};
-            const std::array<double, 3> offsets{delta.x, delta.y, delta.z};
+        std::optional<Contact> boxBox(BodyId first, const AABB& a, BodyId second, const AABB& b) noexcept {
+            if (!overlaps(a, b)) return std::nullopt;
+            // Distances to separate the boxes in either direction include containment.
+            const Vec3 positive = a.max - b.min;
+            const Vec3 negative = b.max - a.min;
+            const std::array<double, 3> depths{std::min(positive.x, negative.x),
+                std::min(positive.y, negative.y), std::min(positive.z, negative.z)};
             const auto axis = static_cast<std::size_t>(std::min_element(depths.begin(), depths.end()) - depths.begin());
-            const double sign = direction(offsets[axis], first.getId(), second.getId());
+            const double sign = direction((negative - positive).dot(axes[axis]), first, second);
             const Vec3 normal = axes[axis] * sign;
-            const AABB& a = first.aabb();
-            const AABB& b = second.aabb();
             Vec3 point{
                 (std::max(a.min.x, b.min.x) + std::min(a.max.x, b.max.x)) * 0.5,
                 (std::max(a.min.y, b.min.y) + std::min(a.max.y, b.max.y)) * 0.5,
@@ -93,23 +86,54 @@ namespace salvage::core {
             const Vec3 secondSurface = sign > 0.0 ? b.min : b.max;
             const double surfaceMidpoint = (firstSurface.dot(axes[axis]) + secondSurface.dot(axes[axis])) * 0.5;
             point = point + axes[axis] * (surfaceMidpoint - point.dot(axes[axis]));
-            return Contact{first.getId(), second.getId(), normal, point, std::max(0.0, depths[axis])};
+            return Contact{first, second, normal, point, depths[axis]};
         }
-    }
 
-    std::optional<Contact> detectContact(const Body& first, const Body& second) noexcept {
-        const auto* firstSphere = std::get_if<SphereCollider>(&first.getCollider());
-        const auto* secondSphere = std::get_if<SphereCollider>(&second.getCollider());
-        if (firstSphere && secondSphere) return sphereSphere(first, second, firstSphere->radius, secondSphere->radius);
-        if (firstSphere) return sphereBox(first, second, firstSphere->radius);
-        if (secondSphere) {
-            auto contact = sphereBox(second, first, secondSphere->radius);
+        // The caller has already dispatched spheres. Ordinary boxes have one part.
+        template<class Visit>
+        void forEachBox(const Body& body, Visit visit) {
+            if (const auto* compound = std::get_if<CompundCollider>(&body.getCollider()))
+                compound->forEachBox(body.getPosition(), visit);
+            else
+                visit(body.aabb());
+        }
+
+        std::optional<Contact> reversed(std::optional<Contact> contact) noexcept {
             if (contact) {
                 std::swap(contact->first, contact->second);
                 contact->normal = contact->normal * -1.0;
             }
             return contact;
         }
-        return boxBox(first, second);
+
+        std::optional<Contact> boxContacts(const Body& first, const Body& second) noexcept {
+            std::optional<Contact> best;
+            const auto keepDeepest = [&](std::optional<Contact> hit) {
+                if (hit && (!best || hit->penetration > best->penetration)) best = hit;
+            };
+            if (const auto* sphere = std::get_if<SphereCollider>(&first.getCollider())) {
+                forEachBox(second, [&](const AABB& box) {
+                    keepDeepest(sphereBox(first, sphere->radius, second.getId(), box));
+                });
+            } else {
+                forEachBox(first, [&](const AABB& a) {
+                    forEachBox(second, [&](const AABB& b) {
+                        keepDeepest(boxBox(first.getId(), a, second.getId(), b));
+                    });
+                });
+            }
+            return best;
+        }
+    }
+
+    std::optional<Contact> detectContact(const Body& first, const Body& second) noexcept {
+        if (!overlaps(first.aabb(), second.aabb())) return std::nullopt;
+        const auto* firstSphere = std::get_if<SphereCollider>(&first.getCollider());
+        const auto* secondSphere = std::get_if<SphereCollider>(&second.getCollider());
+        if (firstSphere && secondSphere) return sphereSphere(first, second, firstSphere->radius, secondSphere->radius);
+        // Visit box pairs in stable body-ID order so tied child contacts reverse consistently.
+        if (secondSphere || (!firstSphere && first.getId() > second.getId()))
+            return reversed(boxContacts(second, first));
+        return boxContacts(first, second);
     }
 }

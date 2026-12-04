@@ -1,6 +1,6 @@
 /**
  * @file
- * @brief Shape-level collision detection for translating spheres and boxes.
+ * @brief Shape-level collision detection for translating spheres, boxes, and compounds.
  */
 #pragma once
 
@@ -14,11 +14,12 @@ namespace salvage::core {
         BodyId second{}; ///< Second participating body.
         Vec3 normal{1.0, 0.0, 0.0}; ///< Unit normal; separation moves first along -normal, second along +normal.
         Vec3 point{}; ///< Midpoint of representative opposing surface points, in world coordinates.
-        double penetration{}; ///< Minimum translation distance, zero for touching shapes.
+        double penetration{}; ///< Penetration of the selected convex pair, zero for touching shapes.
     };
 
     /**
-     * @brief Detect sphere/sphere, sphere/box, or axis-aligned box/box contact.
+     * @brief Detect contact between two bodies, including compounds of boxes.
+     * Compounds return the deepest child contact, breaking ties in model order.
      * Touching counts as contact. Includes containment and zero-size colliders.
      * Ties choose the x, then y, then z axis; coincident centers use ID order
      * to select a direction (positive for first ID <= second ID).

@@ -2,7 +2,7 @@
 
 Salvage Belt is a 3D collision simulation built for the *Análisis y Diseño de Algoritmos* course at ITESO. Its asteroid belt doubles as a benchmark: how does the cost of finding collisions change when the same bodies fly through open space, gather in clusters, or crowd into a small volume?
 
-The desktop application offers a rescue flight through Saturn’s rings and a separate Algorithm Explorer. The C++ core models asteroids as spheres and debris as axis-aligned boxes. Three broad-phase algorithms generate candidate pairs: brute force, k-d tree, and sweep and prune. All three use the same contact tests and physics. The headless CLI lets you compare them on the same seeded world, and the terminal dashboard lets you inspect live runs and saved reports.
+The desktop application offers a rescue flight through Saturn’s rings and a separate Algorithm Explorer. The C++ core models asteroids as spheres and debris as axis-aligned boxes or compounds of boxes for L-brackets and U-yokes. Three broad-phase algorithms generate candidate pairs: brute force, k-d tree, and sweep and prune. All three use the same contact tests and physics. The headless CLI lets you compare them on the same seeded world, and the terminal dashboard lets you inspect live runs and saved reports.
 
 ## Build
 
