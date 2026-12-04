@@ -28,6 +28,8 @@ constexpr float topHeight = 62;
 constexpr float footerHeight = 54;
 constexpr float margin = 24;
 constexpr float explorerPanelWidth = 348;
+constexpr float metricsWidth = 306;
+constexpr float metricsHeight = 373;
 constexpr Vector3 up{0, 1, 0};
 constexpr float radiansToDegrees = 180.0f / std::numbers::pi_v<float>;
 constexpr std::array algorithms{Algorithm::bruteForce, Algorithm::kdTree, Algorithm::sweepAndPrune};
@@ -95,7 +97,7 @@ const char* algorithmLabel(Algorithm algorithm) {
 std::string_view indexLabel(Algorithm algorithm) {
     switch (algorithm) {
     case Algorithm::bruteForce: return "All-pairs scan";
-    case Algorithm::kdTree: return "BSP split planes";
+    case Algorithm::kdTree: return "K-d tree inspector";
     case Algorithm::sweepAndPrune: return "X-axis intervals";
     }
     return {};
@@ -176,27 +178,36 @@ public:
         const bool nearWreck = screen_ == Screen::rescue && dockTelemetry().range < 50;
         audio_.update(screen_, session_.paused(), muted_, nearWreck, stage, throttle, dt, events);
 
+        const auto& simulation = session_.simulation();
+        const bool inspecting = screen_ == Screen::sandbox && overlays_.index &&
+                                explorerAlgorithm_ == Algorithm::kdTree;
+        if (inspecting) prepareTree(simulation);
+        const auto* node = inspecting ? inspectedNode() : nullptr;
         const auto camera = view();
         BeginDrawing();
         ClearBackground(ink);
-        renderer_.background(camera);
+        if (!node) renderer_.background(camera);
         BeginMode3D(camera);
-        renderer_.distantObjects(camera);
-        const auto& simulation = session_.simulation();
+        if (!node) renderer_.distantObjects(camera);
         const auto world = simulation.world();
         renderer_.field(camera, world, session_.mission() ? RescueMission::firstFieldBody : 0,
-                        screen_ == Screen::menu ? GetTime() * 0.7 : session_.simulatedSeconds(), screen_ == Screen::menu);
+                        screen_ == Screen::menu ? GetTime() * 0.7 : session_.simulatedSeconds(), screen_ == Screen::menu,
+                        node ? std::span<const TreeBody>{treeRoles_} : std::span<const TreeBody>{});
         if (const auto* mission = session_.mission()) {
             renderer_.rescue(world.bodies[RescueMission::shipId], static_cast<float>(mission->yaw()),
                              static_cast<float>(mission->pitch()), mission->sequenceTime(), mission->stage());
         } else {
             renderer_.overlays(simulation, overlays_);
+            if (node) renderer_.treeOverlay(world, *node, treePlanes_, treeRoles_);
         }
         EndMode3D();
 
         if (screen_ == Screen::menu) drawMenu();
         else {
-            if (screen_ == Screen::sandbox) drawExplorer();
+            if (screen_ == Screen::sandbox) {
+                if (node) drawTreeLinks(camera, *node);
+                drawExplorer(inspecting);
+            }
             else drawRescue(camera);
             drawHeader();
             drawFooter();
@@ -204,6 +215,7 @@ public:
         }
         EndDrawing();
 
+        if (treePendingFocus_) focusTreeNode(*std::exchange(treePendingFocus_, std::nullopt));
         if (pendingAlgorithm_) {
             const auto algorithm = *std::exchange(pendingAlgorithm_, std::nullopt);
             guarded([&] { restartExplorer(session_.settings(), algorithm); });
@@ -224,6 +236,112 @@ private:
             const auto chase = chaseView();
             freeCamera_.place(chase.position, chase.target, 22);
         }
+    }
+
+    void resetTree() {
+        treeTick_.reset();
+        treePath_.clear();
+        treeDepth_ = 0;
+        treeSelection_ = 0;
+        treeSliderHeld_ = false;
+        treeNeedsFrame_ = true;
+    }
+
+    const KDTreeDebugNode* inspectedNode() const {
+        if (treeDebug_.kdNodes.empty()) return nullptr;
+        return &treeDebug_.kdNodes[treeNodesAtDepth_.empty() ? treeRoot_ : treeNodesAtDepth_[treeSelection_]];
+    }
+
+    void frameTreeRegion(const AABB& region) {
+        const auto camera = freeCamera_.view();
+        const auto direction = Vector3Normalize(Vector3Subtract(camera.target, camera.position));
+        const auto right = Vector3Normalize(Vector3CrossProduct(direction, camera.up));
+        const auto up = Vector3CrossProduct(right, direction);
+        const auto center = asVector((region.min + region.max) * 0.5);
+        const auto half = asVector((region.max - region.min) * 0.5);
+        const auto sceneWidth = static_cast<float>(GetScreenWidth()) - explorerPanelWidth - metricsWidth - 4 * margin;
+        const auto sceneHeight = static_cast<float>(GetScreenHeight()) - topHeight - footerHeight;
+        const auto pixelSlope = std::tan(camera.fovy * DEG2RAD * 0.5f) / GetScreenHeight();
+        float distance = 4.0f;
+        // Fit each corner into the area between the inspector panels at its projected depth.
+        for (int x : {-1, 1})
+            for (int y : {-1, 1})
+                for (int z : {-1, 1}) {
+                    const Vector3 corner{half.x * x, half.y * y, half.z * z};
+                    const auto projected = std::max(std::abs(Vector3DotProduct(corner, right)) / (pixelSlope * sceneWidth),
+                                                    std::abs(Vector3DotProduct(corner, up)) / (pixelSlope * sceneHeight));
+                    distance = std::max(distance, projected - Vector3DotProduct(corner, direction));
+                }
+        freeCamera_.place(Vector3Subtract(center, Vector3Scale(direction, distance)), center, freeCamera_.speed);
+        freeView_ = true;
+    }
+
+    void focusTreeNode(std::size_t index) {
+        const auto& nodes = treeDebug_.kdNodes;
+        treePath_.clear();
+        for (std::size_t current = 0; current != index;) {
+            const auto& node = nodes[current];
+            const bool goRight = !node.left || index >= nodes[*node.left].subtreeEnd;
+            treePath_.push_back(goRight);
+            current = *(goRight ? node.right : node.left);
+        }
+        treeDepth_ = nodes[index].depth;
+        treeSelection_ = 0;
+        frameTreeRegion(nodes[index].region);
+    }
+
+    void prepareTree(const Simulation& simulation) {
+        const auto tick = simulation.metrics().stepIndex;
+        if (treeTick_ != tick) {
+            treeDebug_ = simulation.debug();
+            treeTick_ = tick;
+        }
+        const auto& nodes = treeDebug_.kdNodes;
+        if (nodes.empty()) return;
+
+        treeRoot_ = 0;
+        std::size_t pathSize = 0;
+        for (bool goRight : treePath_) {
+            const auto& node = nodes[treeRoot_];
+            const auto child = goRight ? node.right : node.left;
+            if (!child) break;
+            treeRoot_ = *child;
+            ++pathSize;
+        }
+        treePath_.resize(pathSize);
+        const auto& root = nodes[treeRoot_];
+        treeMaxDepth_ = root.depth;
+        for (std::size_t i = treeRoot_; i < root.subtreeEnd; ++i)
+            if (nodes[i].split) treeMaxDepth_ = std::max(treeMaxDepth_, nodes[i].depth);
+        treeDepth_ = std::clamp(treeDepth_, root.depth, treeMaxDepth_);
+
+        treeNodesAtDepth_.clear();
+        for (std::size_t i = treeRoot_; i < root.subtreeEnd; ++i)
+            if (nodes[i].split && nodes[i].depth == treeDepth_) treeNodesAtDepth_.push_back(i);
+        const auto choices = treeNodesAtDepth_.size();
+        treeSelection_ = choices ? std::min(treeSelection_, choices - 1) : 0;
+        const auto& selected = *inspectedNode();
+        treePlanes_.clear();
+        for (std::size_t i = treeRoot_; i < root.subtreeEnd; ++i) {
+            const auto& node = nodes[i];
+            if (node.split && node.depth <= treeDepth_ && &node != &selected) treePlanes_.push_back(&node);
+        }
+
+        treeRoles_.assign(simulation.world().bodies.size(), TreeBody::outside);
+        const auto mark = [&](const KDTreeDebugNode& node, TreeBody role) {
+            for (auto i = node.begin; i < node.end; ++i) treeRoles_[treeDebug_.kdBodyOrder[i]] = role;
+            return node.end - node.begin;
+        };
+        const auto markChild = [&](std::optional<std::size_t> child, TreeBody role) {
+            std::size_t count = 0;
+            if (child)
+                for (auto i = *child; i < nodes[*child].subtreeEnd; ++i) count += mark(nodes[i], role);
+            return count;
+        };
+        treeLocalBodies_ = mark(selected, selected.split ? TreeBody::crossing : TreeBody::leaf);
+        treeLeftBodies_ = markChild(selected.left, TreeBody::left);
+        treeRightBodies_ = markChild(selected.right, TreeBody::right);
+        if (std::exchange(treeNeedsFrame_, false)) frameTreeRegion(root.region);
     }
 
     void advance(float dt, const FlightInput& input) {
@@ -265,6 +383,7 @@ private:
         draft_ = settings;
         seedText_ = std::to_string(settings.seed);
         freeView_ = true;
+        resetTree();
         resetView();
         notify("Seeded field ready at tick 0.");
     }
@@ -272,6 +391,7 @@ private:
     void restartExplorer(const SandboxSettings& settings, Algorithm algorithm) {
         session_.startSandbox(settings, algorithm);
         explorerAlgorithm_ = algorithm;
+        resetTree();
         resetView();
         notify("Cold restart complete. Field paused at tick 0.");
     }
@@ -307,6 +427,7 @@ private:
             case Action::tick: singleStep_ = session_.paused(); break;
             case Action::reset:
                 session_.restart();
+                resetTree();
                 resetView();
                 if (screen_ == Screen::rescue) {
                     session_.setPaused(false);
@@ -486,13 +607,15 @@ private:
     void drawNotice() const {
         if (noticeTime_ <= 0) return;
         const float y = static_cast<float>(GetScreenHeight()) - footerHeight - (screen_ == Screen::rescue ? 131 : 51);
+        const bool inspector = screen_ == Screen::sandbox && overlays_.index && explorerAlgorithm_ == Algorithm::kdTree;
+        const float x = inspector ? metricsWidth + 2 * margin : margin;
         const int width = MeasureText(notice_.c_str(), 15);
-        const float maximum = screen_ == Screen::sandbox ? static_cast<float>(GetScreenWidth()) - explorerPanelWidth - 3 * margin
-                                                        : static_cast<float>(GetScreenWidth()) - 2 * margin;
+        const float maximum = static_cast<float>(GetScreenWidth()) - x -
+                              (screen_ == Screen::sandbox ? explorerPanelWidth + 2 * margin : margin);
         const float cardWidth = std::min(static_cast<float>(width) + 30, maximum);
-        card({margin, y, cardWidth, 34});
-        BeginScissorMode(static_cast<int>(margin), static_cast<int>(y), static_cast<int>(cardWidth - 7), 34);
-        label(notice_, margin + 14, y + 9, 15, noticeColor_);
+        card({x, y, cardWidth, 34});
+        BeginScissorMode(static_cast<int>(x), static_cast<int>(y), static_cast<int>(cardWidth - 7), 34);
+        label(notice_, x + 14, y + 9, 15, noticeColor_);
         EndScissorMode();
     }
 
@@ -500,8 +623,8 @@ private:
         const auto& simulation = session_.simulation();
         const auto metrics = simulation.metrics();
         const auto& d = metrics.detection;
-        constexpr float width = 306;
-        card({x, y, width, 373});
+        constexpr float width = metricsWidth;
+        card({x, y, width, metricsHeight});
         label("Live metrics", x + 15, y + 12, 22);
         label("Latest tick  /  " + std::to_string(GetFPS()) + " FPS", x + 15, y + 41, 14, muted);
         box({x + 15, y + 64, width - 30, 1}, line);
@@ -545,7 +668,106 @@ private:
         }
     }
 
-    void drawExplorer() {
+    void drawTreeLinks(const Camera3D& camera, const KDTreeDebugNode& node) {
+        if (looking_ || !node.split) return;
+        const float left = metricsWidth + 2 * margin;
+        const float right = GetScreenWidth() - explorerPanelWidth - 2 * margin;
+        const Rectangle viewport{left, topHeight + 8, right - left,
+                                 static_cast<float>(GetScreenHeight()) - topHeight - footerHeight - 66};
+        const auto viewDirection = Vector3Subtract(camera.target, camera.position);
+        const auto marker = [&](std::optional<std::size_t> child) -> std::optional<Rectangle> {
+            if (!child) return std::nullopt;
+            const auto& region = treeDebug_.kdNodes[*child].region;
+            const auto center = asVector((region.min + region.max) * 0.5);
+            if (Vector3DotProduct(Vector3Subtract(center, camera.position), viewDirection) <= 0) return std::nullopt;
+            const auto p = GetWorldToScreen(center, camera);
+            const Rectangle bounds{p.x - 39, p.y - 13, 78, 26};
+            if (!CheckCollisionPointRec({bounds.x, bounds.y}, viewport) ||
+                !CheckCollisionPointRec({bounds.x + bounds.width, bounds.y + bounds.height}, viewport))
+                return std::nullopt;
+            return bounds;
+        };
+        const auto leftLink = marker(node.left);
+        const auto rightLink = marker(node.right);
+        if (leftLink && rightLink && CheckCollisionRecs(*leftLink, *rightLink)) return;
+        if (leftLink && button(*leftLink, "Left")) {
+            treePendingFocus_ = node.left;
+        }
+        if (rightLink && button(*rightLink, "Right")) {
+            treePendingFocus_ = node.right;
+        }
+        if (leftLink) DrawRectangleLinesEx(*leftLink, 1, treeLeftColor);
+        if (rightLink) DrawRectangleLinesEx(*rightLink, 1, treeRightColor);
+    }
+
+    void drawTreeInspector(float x, float y) {
+        card({x, y, metricsWidth, 185});
+        x += 15;
+        constexpr float content = metricsWidth - 30;
+        label("Tree depth", x, y + 10, 19);
+        const auto* node = inspectedNode();
+        if (!node) {
+            label("The field is empty.", x, y + 42, 14, muted);
+            return;
+        }
+        const auto rootDepth = treeDebug_.kdNodes[treeRoot_].depth;
+        const auto range = treeMaxDepth_ - rootDepth;
+        const Rectangle track{x + 7, y + 41, content - 14, 3};
+        const Rectangle hit{x, y + 32, content, 22};
+        if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) treeSliderHeld_ = false;
+        if (range && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hovered(hit)) treeSliderHeld_ = true;
+        if (treeSliderHeld_) {
+            const auto ratio = std::clamp((GetMousePosition().x - track.x) / track.width, 0.0f, 1.0f);
+            const auto depth = rootDepth + static_cast<unsigned>(std::lround(ratio * range));
+            if (depth != treeDepth_) {
+                treeDepth_ = depth;
+                treeSelection_ = 0;
+            }
+        }
+        rightLabel(std::format("{} / {}", treeDepth_, treeMaxDepth_), x + content, y + 13, 15, cyan);
+        box(track, line);
+        const float span = range ? track.width * (treeDepth_ - rootDepth) / range : 0.0f;
+        if (span > 0) box({track.x, track.y, span, track.height}, cyan);
+        DrawCircleV({track.x + span, track.y + 1}, 6, range ? cyan : muted);
+
+        label("Axes", x, y + 58, 13, muted);
+        for (std::size_t axis = 0; axis < treeAxisColors.size(); ++axis)
+            label(std::string(1, "XYZ"[axis]), x + 42 + 21 * axis, y + 58, 13, treeAxisColors[axis]);
+        const auto split = node->split ? std::format("{} split", "XYZ"[node->split->axis]) : "Leaf";
+        label(split, x, y + 82, 16, node->split ? treeAxisColors[node->split->axis] : palette::text);
+        if (treeNodesAtDepth_.size() > 1) {
+            const auto selected = std::format("{} / {}", treeSelection_ + 1, treeNodesAtDepth_.size());
+            label(selected, x + content - 91, y + 83, 13, muted);
+            if (button({x + content - 123, y + 76, 24, 24}, "<", false, treeSelection_ > 0)) --treeSelection_;
+            if (button({x + content - 24, y + 76, 24, 24}, ">", false, treeSelection_ + 1 < treeNodesAtDepth_.size()))
+                ++treeSelection_;
+        }
+
+        std::string path{"Root"};
+        for (bool goRight : treePath_) path += goRight ? " > R" : " > L";
+        label(path, x, y + 107, 12, muted);
+        if (button({x, y + 126, 80, 27}, "Parent", false, !treePath_.empty())) {
+            std::size_t parent = 0;
+            for (std::size_t i = 0; i + 1 < treePath_.size(); ++i) {
+                const auto& ancestor = treeDebug_.kdNodes[parent];
+                parent = *(treePath_[i] ? ancestor.right : ancestor.left);
+            }
+            treePendingFocus_ = parent;
+        }
+        const auto left = std::format("Left {}", treeLeftBodies_);
+        const auto right = std::format("Right {}", treeRightBodies_);
+        if (button({x + 87, y + 126, 87, 27}, left.c_str(), false, node->left.has_value()))
+            treePendingFocus_ = node->left;
+        if (button({x + 181, y + 126, 95, 27}, right.c_str(), false, node->right.has_value()))
+            treePendingFocus_ = node->right;
+        if (node->left) DrawRectangleLinesEx({x + 87, y + 126, 87, 27}, 1, treeLeftColor);
+        if (node->right) DrawRectangleLinesEx({x + 181, y + 126, 95, 27}, 1, treeRightColor);
+        const auto local = node->split ? std::format("{} touch / cross and stay here", treeLocalBodies_)
+                                      : std::format("{} bodies in this leaf", treeLocalBodies_);
+        label(local, x, y + 163, 13, node->split ? amber : palette::text);
+    }
+
+    void drawExplorer(bool inspecting) {
         const auto width = static_cast<float>(GetScreenWidth());
         const auto y = topHeight + 18;
         const auto x = width - margin - explorerPanelWidth;
@@ -602,6 +824,7 @@ private:
         label(std::format("Draw caps  /  bodies {}  index {}  pairs {}  contacts {}",
                          shapeDrawLimit, indexDrawLimit, pairDrawLimit, contactDrawLimit), left, y + 516, 11, muted);
         drawMetrics(margin, y);
+        if (inspecting) drawTreeInspector(margin, y + metricsHeight + 10);
     }
 
     void drawBeacon(const Camera3D& camera, const DockTelemetry& telemetry, RescueStage stage) const {
@@ -715,6 +938,16 @@ private:
     std::string seedText_{"42"}, notice_;
     std::optional<Algorithm> pendingAlgorithm_;
     std::optional<Action> pendingAction_;
+    BroadPhaseDebug treeDebug_;
+    std::optional<std::uint64_t> treeTick_;
+    std::vector<bool> treePath_;
+    std::vector<std::size_t> treeNodesAtDepth_;
+    std::vector<const KDTreeDebugNode*> treePlanes_;
+    std::vector<TreeBody> treeRoles_;
+    std::optional<std::size_t> treePendingFocus_;
+    std::size_t treeRoot_{}, treeSelection_{}, treeLeftBodies_{}, treeRightBodies_{}, treeLocalBodies_{};
+    unsigned treeDepth_{}, treeMaxDepth_{};
+    bool treeSliderHeld_{}, treeNeedsFrame_{true};
     Color noticeColor_{cyan};
     float cinema_{}, impactTime_{}, noticeTime_{};
     bool running_{true}, freeView_{}, seedFocused_{}, muted_{}, looking_{}, singleStep_{};

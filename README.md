@@ -111,7 +111,9 @@ The ship bounces off hazards. If a collision knocks it out of position during ex
 
 Select **Brute force**, **K-d tree**, or **Sweep and prune**. Each change cold-starts the active field with the same seed, body count, density, and drift. The field stays paused at tick zero for inspection. Edit **Next run** and select **Apply field and restart** to use new settings. **Reset** reloads the active settings. The free camera is the default in the Explorer. The follow camera tracks body zero while the field runs.
 
-The overlay checkboxes show colliders, AABBs, candidate links, contact points and normals, and the active index. Sweep and prune draws X-axis intervals. The k-d tree draws the split planes of the BSP. The displayed limits apply to rendering. Live timings include the cost of collision detection and the complete simulation tick as observed in the desktop process. Use the headless CLI for controlled measurements.
+The overlay checkboxes show colliders, AABBs, candidate links, contact points and normals, and the active index. Sweep and prune draws X-axis intervals. The displayed limits apply to rendering. Live timings include the cost of collision detection and the complete simulation tick as observed in the desktop process. Use the headless CLI for controlled measurements.
+
+The **K-d tree inspector** opens on the root split. Drag **Tree depth** to reveal deeper splits and use the arrow buttons to select a split at that depth. The filled plane marks the selection. Green and pink mark bodies sent to the left and right children. Amber boxes mark bodies that touch or cross the split and stay at the current node. Select **Left**, **Right**, or **Parent** to frame that region. You can browse the tree while the simulation is paused.
 
 | Input | Action |
 | --- | --- |

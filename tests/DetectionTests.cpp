@@ -79,6 +79,69 @@ TEST_CASE("Indexed searches remain conservative across abrupt reordering and het
     }
 }
 
+TEST_CASE("K-d tree debug data preserves hierarchy and exact body assignments") {
+    Executor executor(1);
+    auto strategy = makeBroadPhase(Algorithm::kdTree);
+    constexpr std::array axes{&Vec3::x, &Vec3::y, &Vec3::z};
+    std::vector<Body> bodies;
+    for (int x = -3; x <= 3; ++x)
+        for (int y = -2; y <= 2; ++y)
+            for (int z = -1; z <= 1; ++z)
+                bodies.emplace_back(Vec3{2.0 * x, 2.0 * y, 2.0 * z}, Vec3{}, 1, SphereCollider{0.4});
+    World world(bodies, 1, executor);
+    const auto view = world.view();
+    strategy->update(view);
+    const auto debug = strategy->debug();
+    const auto& nodes = debug.kdNodes;
+    REQUIRE(nodes.size() > 3);
+    REQUIRE(nodes.front().depth == 0);
+    REQUIRE(nodes.front().subtreeEnd == nodes.size());
+    REQUIRE(debug.kdBodyOrder.size() == bodies.size());
+
+    std::vector<unsigned> occurrences(bodies.size());
+    for (const auto& node : nodes) {
+        const auto ids = std::span{debug.kdBodyOrder}.subspan(node.begin, node.end - node.begin);
+        for (const auto id : ids) ++occurrences[id];
+        if (!node.split) {
+            REQUIRE_FALSE(node.left);
+            REQUIRE_FALSE(node.right);
+            continue;
+        }
+        const auto axis = axes[node.split->axis];
+        const double plane = node.split->coordinate;
+        for (const auto id : ids) {
+            const auto bounds = view.bodies[id].aabb();
+            CHECK(bounds.min.*axis <= plane);
+            CHECK(bounds.max.*axis >= plane);
+        }
+        for (auto child : {node.left, node.right}) {
+            if (!child) continue;
+            CHECK(nodes[*child].depth == node.depth + 1);
+            CHECK(nodes[*child].subtreeEnd <= node.subtreeEnd);
+            for (const auto& descendant : std::span{nodes}.subspan(*child, nodes[*child].subtreeEnd - *child)) {
+                for (auto i = descendant.begin; i < descendant.end; ++i) {
+                    const auto bounds = view.bodies[debug.kdBodyOrder[i]].aabb();
+                    if (child == node.left) CHECK(bounds.max.*axis < plane);
+                    else CHECK(bounds.min.*axis > plane);
+                }
+            }
+        }
+    }
+    CHECK(std::ranges::all_of(occurrences, [](unsigned count) { return count == 1; }));
+
+    // A body whose AABB just touches the split stays at the parent.
+    bodies.assign(10, Body{Vec3{}, Vec3{}, 1, SphereCollider{1}});
+    bodies.emplace_back(Vec3{-1, 0, 0}, Vec3{}, 1, SphereCollider{1});
+    bodies.emplace_back(Vec3{-4, 0, 0}, Vec3{}, 1, SphereCollider{1});
+    World oneSided(bodies, 1, executor);
+    strategy->update(oneSided.view());
+    const auto oneSide = strategy->debug();
+    REQUIRE(oneSide.kdNodes.size() == 2);
+    CHECK(oneSide.kdNodes[0].left == 1);
+    CHECK_FALSE(oneSide.kdNodes[0].right);
+    CHECK(oneSide.kdNodes[0].end - oneSide.kdNodes[0].begin == 11);
+}
+
 TEST_CASE("Collision pipeline normalizes and deduplicates before shared narrow phase") {
     class DuplicateStrategy final : public IBroadPhase {
     public:

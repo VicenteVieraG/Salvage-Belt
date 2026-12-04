@@ -1,9 +1,12 @@
 # Ignore build artifacts and documentation
 /build*/
 docs/html
+docs/benchmarks
 
 # Ignore Visual Studio Code settings
 .vscode
 
 # Ignore AI configuration files
 .codex
+.agents
+.aws

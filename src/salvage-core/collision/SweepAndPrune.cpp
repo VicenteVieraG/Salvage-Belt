@@ -38,7 +38,7 @@ public:
     }
 
     std::size_t indexBytes() const noexcept override { return order_.capacity() * sizeof(SweepInterval); }
-    BroadPhaseDebug debug() const override { return {{}, order_}; }
+    BroadPhaseDebug debug() const override { return {.splits = {}, .intervals = order_, .kdNodes = {}, .kdBodyOrder = {}}; }
 };
 
 }

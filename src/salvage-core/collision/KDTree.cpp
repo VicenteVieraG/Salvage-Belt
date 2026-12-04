@@ -69,6 +69,25 @@ class KDTree final : public IBroadPhase {
             query(world, body, node.right, out);
     }
 
+    void describe(std::size_t index, unsigned depth, BroadPhaseDebug& out) const {
+        const auto& node = nodes_[index];
+        const auto child = [](std::size_t id) -> std::optional<std::size_t> {
+            if (id == none) return std::nullopt;
+            return id;
+        };
+        const auto left = child(node.left);
+        const auto right = child(node.right);
+        std::optional<SplitPlane> split;
+        if (left || right) {
+            split = SplitPlane{node.region, node.axis, node.split};
+            out.splits.push_back(*split);
+        }
+        out.kdNodes.push_back({node.region, split, left, right, 0, node.begin, node.end, depth});
+        if (left) describe(*left, depth + 1, out);
+        if (right) describe(*right, depth + 1, out);
+        out.kdNodes[index].subtreeEnd = out.kdNodes.size();
+    }
+
 public:
     void update(WorldView world) override {
         nodes_.clear();
@@ -95,9 +114,11 @@ public:
 
     BroadPhaseDebug debug() const override {
         BroadPhaseDebug result;
-        for (const auto& node : nodes_)
-            if (node.left != none || node.right != none)
-                result.splits.push_back({node.region, node.axis, node.split});
+        if (!nodes_.empty()) {
+            result.kdNodes.reserve(nodes_.size());
+            result.kdBodyOrder = ids_;
+            describe(0, 0, result);
+        }
         return result;
     }
 };

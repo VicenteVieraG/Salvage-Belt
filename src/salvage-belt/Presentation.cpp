@@ -1,6 +1,7 @@
 #include "salvage-belt/Presentation.hpp"
 
 #include <raymath.h>
+#include <rlgl.h>
 
 #include <algorithm>
 #include <cmath>
@@ -33,9 +34,8 @@ bool loadedModel(const Model& model) {
     return model.meshCount > 0 && model.meshes && model.materialCount > 0 && model.materials && model.meshMaterial;
 }
 
-void drawPlane(const SplitPlane& plane) {
+void drawPlane(const SplitPlane& plane, float opacity, bool active = false) {
     constexpr std::array axes{&Vec3::x, &Vec3::y, &Vec3::z};
-    constexpr std::array colors{Color{103, 186, 255, 175}, Color{114, 228, 202, 160}, Color{191, 135, 255, 170}};
     const auto fixed = axes[plane.axis];
     const auto u = axes[(plane.axis + 1) % 3];
     const auto v = axes[(plane.axis + 2) % 3];
@@ -47,13 +47,23 @@ void drawPlane(const SplitPlane& plane) {
     c.*v = plane.region.max.*v;
     auto d = a;
     d.*v = plane.region.max.*v;
-    const auto color = colors[plane.axis];
-    DrawLine3D(asVector(a), asVector(b), color);
-    DrawLine3D(asVector(b), asVector(c), color);
-    DrawLine3D(asVector(c), asVector(d), color);
-    DrawLine3D(asVector(d), asVector(a), color);
-    DrawLine3D(asVector((a + b) * 0.5), asVector((c + d) * 0.5), Fade(color, 0.35f));
-    DrawLine3D(asVector((a + d) * 0.5), asVector((b + c) * 0.5), Fade(color, 0.35f));
+    const auto color = treeAxisColors[plane.axis];
+    if (active) {
+        const auto tint = Fade(color, 0.21f);
+        rlDrawRenderBatchActive();
+        rlDisableBackfaceCulling();
+        rlDisableDepthMask();
+        DrawTriangle3D(asVector(a), asVector(b), asVector(c), tint);
+        DrawTriangle3D(asVector(a), asVector(c), asVector(d), tint);
+        rlDrawRenderBatchActive();
+        rlEnableDepthMask();
+        rlEnableBackfaceCulling();
+    }
+    const auto edge = Fade(color, opacity);
+    DrawLine3D(asVector(a), asVector(b), edge);
+    DrawLine3D(asVector(b), asVector(c), edge);
+    DrawLine3D(asVector(c), asVector(d), edge);
+    DrawLine3D(asVector(d), asVector(a), edge);
 }
 }
 
@@ -93,7 +103,7 @@ void SceneRenderer::background(const Camera3D& camera) const { sky_.background(c
 void SceneRenderer::distantObjects(const Camera3D& camera) { sky_.distantObjects(camera); }
 
 void SceneRenderer::field(const Camera3D& camera, core::WorldView world, std::size_t firstBody, double time,
-                          bool menu) const {
+                          bool menu, std::span<const TreeBody> treeBodies) const {
     const auto cameraAim = Vector3Normalize(Vector3Subtract(camera.target, camera.position));
     constexpr std::array rockColors{Color{137, 117, 107, 255}, Color{141, 181, 209, 255}, Color{157, 120, 112, 255}};
     constexpr std::array debrisColors{Color{123, 142, 156, 255}, Color{184, 144, 115, 255}, Color{165, 176, 179, 255}};
@@ -108,7 +118,19 @@ void SceneRenderer::field(const Camera3D& camera, core::WorldView world, std::si
         const auto style = id % rocks_.size();
         const auto size = std::max({extents.x, extents.y, extents.z});
         const bool rock = std::holds_alternative<SphereCollider>(body.getCollider());
-        const auto baseColor = rock ? rockColors[style] : debrisColors[style];
+        auto baseColor = rock ? rockColors[style] : debrisColors[style];
+        Color tint = WHITE;
+        if (!treeBodies.empty()) {
+            switch (treeBodies[id]) {
+            case TreeBody::outside: tint = {72, 87, 101, 255}; break;
+            case TreeBody::left: tint = treeLeftColor; break;
+            case TreeBody::right: tint = treeRightColor; break;
+            case TreeBody::crossing: tint = palette::amber; break;
+            case TreeBody::leaf: tint = WHITE; break;
+            }
+            baseColor = ColorLerp(baseColor, tint, 0.75f);
+            if (treeBodies[id] == TreeBody::outside) baseColor = ColorTint(baseColor, tint);
+        }
         const auto distantColor = ColorLerp(baseColor, {28, 42, 58, 255},
             std::clamp((distanceSquared - 550.0f) / 16000.0f, 0.1f, 0.68f));
         if (distanceSquared > size * size * 330.0f * 330.0f) {
@@ -116,13 +138,28 @@ void SceneRenderer::field(const Camera3D& camera, core::WorldView world, std::si
         } else if (distanceSquared < std::max(400.0f, size * size * 390.0f)) {
             const auto angle = std::fmod(static_cast<float>(time) * (5.0f + static_cast<float>(id % 7)) +
                                          static_cast<float>(id % 360) * 11.0f, 360.0f);
-            if (rock) DrawModelEx(rocks_[style], position, {0.27f, 0.9f, 0.31f}, angle, extents, WHITE);
-            else DrawModelEx(debris_[style], position, {0, 1, 0}, 0, Vector3Scale(extents, 2), WHITE);
+            if (rock) DrawModelEx(rocks_[style], position, {0.27f, 0.9f, 0.31f}, angle, extents, tint);
+            else DrawModelEx(debris_[style], position, {0, 1, 0}, 0, Vector3Scale(extents, 2), tint);
         } else if (rock) {
             DrawSphereEx(position, extents.x * 0.86f, 4, 6, distantColor);
         } else {
             DrawCubeV(position, Vector3Scale(extents, 1.83f), distantColor);
         }
+    }
+}
+
+void SceneRenderer::treeOverlay(core::WorldView world, const core::KDTreeDebugNode& active,
+                                std::span<const core::KDTreeDebugNode* const> planes, std::span<const TreeBody> roles) const {
+    DrawBoundingBox(asBox(active.region), Fade(palette::muted, 0.56f));
+    drawSample(planes, indexDrawLimit - 1, [&](const KDTreeDebugNode* node) {
+        drawPlane(*node->split, node->depth == active.depth ? 0.64f : 0.26f);
+    });
+    if (active.split) drawPlane(*active.split, 1.0f, true);
+    std::size_t drawn = 0;
+    for (const auto& body : world.bodies) {
+        if (roles[body.getId()] != TreeBody::crossing) continue;
+        DrawBoundingBox(asBox(body.aabb()), Fade(palette::amber, 0.90f));
+        if (++drawn == shapeDrawLimit) break;
     }
 }
 
@@ -181,9 +218,8 @@ void SceneRenderer::overlays(const core::Simulation& simulation, const Overlays&
             if (options.aabbs) DrawBoundingBox(asBox(body.aabb()), Fade(palette::muted, 0.65f));
         });
     }
-    if (options.index) {
+    if (options.index && simulation.config().algorithm == Algorithm::sweepAndPrune) {
         const auto debug = simulation.debug();
-        drawSample(std::span{debug.splits}, indexDrawLimit, drawPlane);
         drawSample(std::span{debug.intervals}, indexDrawLimit, [&](const core::SweepInterval& interval) {
             auto start = bodies[interval.body].getPosition();
             start.y = bodies[interval.body].aabb().max.y + 0.35;

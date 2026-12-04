@@ -36,6 +36,11 @@ inline constexpr std::size_t indexDrawLimit = 112;
 inline constexpr std::size_t pairDrawLimit = 192;
 inline constexpr std::size_t contactDrawLimit = 128;
 
+enum class TreeBody { outside, leaf, left, right, crossing };
+inline constexpr std::array treeAxisColors{palette::blue, palette::cyan, Color{191, 145, 255, 255}};
+inline constexpr Color treeLeftColor{132, 239, 158, 255};
+inline constexpr Color treeRightColor{247, 157, 220, 255};
+
 Vector3 asVector(core::Vec3 v);
 core::Vec3 asCore(Vector3 v);
 
@@ -52,9 +57,12 @@ public:
     bool ready() const;
     void background(const Camera3D& camera) const;
     void distantObjects(const Camera3D& camera);
-    void field(const Camera3D& camera, core::WorldView world, std::size_t firstBody, double time, bool menu) const;
+    void field(const Camera3D& camera, core::WorldView world, std::size_t firstBody, double time, bool menu,
+               std::span<const TreeBody> treeBodies = {}) const;
     void rescue(const core::Body& ship, float yaw, float pitch, double sequenceTime, RescueStage stage) const;
     void overlays(const core::Simulation& simulation, const Overlays& options) const;
+    void treeOverlay(core::WorldView world, const core::KDTreeDebugNode& active,
+                     std::span<const core::KDTreeDebugNode* const> planes, std::span<const TreeBody> roles) const;
     void icon(RescueIcon icon, Vector2 center, float size, Color tint, float rotation = 0) const;
 
 private:
