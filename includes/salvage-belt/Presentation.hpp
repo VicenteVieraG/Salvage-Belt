@@ -31,7 +31,6 @@ struct Overlays {
     bool shapes{}, aabbs{}, index{true}, pairs{true}, contacts{true};
 };
 
-inline constexpr std::size_t shapeDrawLimit = 160;
 inline constexpr std::size_t indexDrawLimit = 112;
 inline constexpr std::size_t pairDrawLimit = 192;
 inline constexpr std::size_t contactDrawLimit = 128;

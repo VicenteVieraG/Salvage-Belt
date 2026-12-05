@@ -164,11 +164,12 @@ void SceneRenderer::treeOverlay(core::WorldView world, const core::KDTreeDebugNo
         drawPlane(*node->split, node->depth == active.depth ? 0.64f : 0.26f);
     });
     if (active.split) drawPlane(*active.split, 1.0f, true);
+    constexpr std::size_t crossingHighlightLimit = 160;
     std::size_t drawn = 0;
     for (const auto& body : world.bodies) {
         if (roles[body.getId()] != TreeBody::crossing) continue;
         DrawBoundingBox(asBox(body.aabb()), Fade(palette::amber, 0.90f));
-        if (++drawn == shapeDrawLimit) break;
+        if (++drawn == crossingHighlightLimit) break;
     }
 }
 
@@ -214,22 +215,24 @@ void SceneRenderer::rescue(const core::Body& ship, float yaw, float pitch, doubl
 
 void SceneRenderer::overlays(const core::Simulation& simulation, const Overlays& options) const {
     const auto bodies = simulation.world().bodies;
-    if (options.shapes || options.aabbs) {
-        drawSample(bodies, shapeDrawLimit, [&](const core::Body& body) {
+    if (options.shapes) {
+        const auto sphereColor = Fade(palette::cyan, 0.64f);
+        for (const auto& body : bodies) {
             const auto position = asVector(body.getPosition());
-            if (options.shapes) {
-                if (const auto* sphere = std::get_if<core::SphereCollider>(&body.getCollider())) {
-                    DrawSphereWires(position, static_cast<float>(sphere->radius), 7, 10, Fade(palette::cyan, 0.64f));
-                } else if (const auto* compound = std::get_if<CompundCollider>(&body.getCollider())) {
-                    compound->forEachBox(body.getPosition(), [&](const AABB& box) {
-                        DrawBoundingBox(asBox(box), palette::cyan);
-                    });
-                } else {
-                    DrawCubeWiresV(position, Vector3Scale(asVector(getExtents(body.getCollider())), 2), palette::cyan);
-                }
+            if (const auto* sphere = std::get_if<core::SphereCollider>(&body.getCollider())) {
+                DrawSphereWires(position, static_cast<float>(sphere->radius), 7, 10, sphereColor);
+            } else if (const auto* compound = std::get_if<CompundCollider>(&body.getCollider())) {
+                compound->forEachBox(body.getPosition(), [&](const AABB& box) {
+                    DrawBoundingBox(asBox(box), palette::cyan);
+                });
+            } else {
+                DrawCubeWiresV(position, Vector3Scale(asVector(getExtents(body.getCollider())), 2), palette::cyan);
             }
-            if (options.aabbs) DrawBoundingBox(asBox(body.aabb()), Fade(palette::muted, 0.65f));
-        });
+        }
+    }
+    if (options.aabbs) {
+        const auto color = Fade(palette::muted, 0.65f);
+        for (const auto& body : bodies) DrawBoundingBox(asBox(body.aabb()), color);
     }
     if (options.index && simulation.config().algorithm == Algorithm::sweepAndPrune) {
         const auto debug = simulation.debug();

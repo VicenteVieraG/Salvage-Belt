@@ -821,8 +821,8 @@ private:
             label("All-pairs scan", left + 3, y + 490, 14, muted);
         else
             check({left, y + 484, content, 24}, index.data(), overlays_.index, blue);
-        label(std::format("Draw caps  /  bodies {}  index {}  pairs {}  contacts {}",
-                         shapeDrawLimit, indexDrawLimit, pairDrawLimit, contactDrawLimit), left, y + 516, 11, muted);
+        label(std::format("Draw caps  /  index {}  pairs {}  contacts {}",
+                         indexDrawLimit, pairDrawLimit, contactDrawLimit), left, y + 516, 11, muted);
         drawMetrics(margin, y);
         if (inspecting) drawTreeInspector(margin, y + metricsHeight + 10);
     }
