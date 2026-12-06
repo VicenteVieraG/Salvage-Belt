@@ -383,6 +383,7 @@ private:
         screen_ = Screen::sandbox;
         draft_ = settings;
         seedText_ = std::to_string(settings.seed);
+        threadSliderHeld_ = false;
         freeView_ = true;
         resetTree();
         resetView();
@@ -636,13 +637,14 @@ private:
         auto item = [&](const char* name, const std::string& value, Color accent = palette::text) {
             label(name, x + 15, row, 14, muted);
             rightLabel(value, x + width - 15, row, 14, accent);
-            row += 17;
+            row += 16;
         };
         auto microseconds = [](core::Duration time) { return std::format("{:.1f} us", time.count() * 1e6); };
         const auto settings = session_.settings();
         const auto simulated = session_.simulatedSeconds();
         const auto elapsed = session_.wallClockSeconds();
         item("Algorithm", algorithmLabel(simulation.config().algorithm), cyan);
+        item("CPU threads", std::to_string(simulation.config().workers));
         item("Tick", std::to_string(metrics.stepIndex), cyan);
         item("Simulated time", std::format("{:.3f} s", simulated));
         item("Wall-clock time", elapsed > 0 && elapsed < 0.001 ? "<0.001 s" : std::format("{:.3f} s", elapsed));
@@ -677,6 +679,27 @@ private:
             const float cursor = edit.x + 7 + static_cast<float>(MeasureText(seedText_.c_str(), 14));
             box({std::min(edit.x + edit.width - 4, cursor + 2), edit.y + 6, 1, 15}, cyan);
         }
+    }
+
+    void drawThreadSelector(float x, float y) {
+        const auto range = threadLimit_ - 1;
+        const Rectangle track{x + 139, y + 13, 100, 3};
+        const Rectangle hit{track.x - 6, y, track.width + 12, 28};
+        if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) threadSliderHeld_ = false;
+        if (range && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && hovered(hit)) threadSliderHeld_ = true;
+        if (threadSliderHeld_) {
+            const auto ratio = std::clamp((GetMousePosition().x - track.x) / track.width, 0.0f, 1.0f);
+            draft_.workers = 1 + static_cast<std::size_t>(std::llround(ratio * static_cast<double>(range)));
+        }
+        if (button({x + 100, y, 26, 28}, "-", false, draft_.workers > 1)) --draft_.workers;
+        if (button({x + 290, y, 26, 28}, "+", false, draft_.workers < threadLimit_)) ++draft_.workers;
+        const auto offset = range ? track.width * static_cast<float>(draft_.workers - 1) / static_cast<float>(range)
+                                  : 0.0f;
+        box(track, line);
+        box({track.x, track.y, offset, track.height}, cyan);
+        DrawCircleV({track.x + offset, track.y + 1}, 6, range ? cyan : muted);
+        label("CPU threads", x, y + 7, 14, muted);
+        rightLabel(std::to_string(draft_.workers), x + 280, y + 7, 15);
     }
 
     void drawTreeLinks(const Camera3D& camera, const KDTreeDebugNode& node) {
@@ -784,7 +807,7 @@ private:
         const auto x = width - margin - explorerPanelWidth;
         constexpr float content = explorerPanelWidth - 32;
         const auto left = x + 16;
-        card({x, y, explorerPanelWidth, 535});
+        card({x, y, explorerPanelWidth, 575});
         label("Broad phase", left, y + 13, 22);
         for (std::size_t i = 0; i < algorithms.size(); ++i) {
             const Rectangle bounds{left, y + 46 + static_cast<float>(i) * 35, content, 29};
@@ -816,24 +839,25 @@ private:
         const auto speed = std::format("+/-{:.0f} u/s", draft_.drift);
         if (button({left + 164, y + 303, content - 164, 28}, speed.c_str()))
             draft_.drift = driftSpeeds[(drift + 1) % driftSpeeds.size()];
+        drawThreadSelector(left, y + 343);
         auto edited = draft_;
         const bool valid = readSeed(edited.seed);
-        queueButton({left, y + 343, content, 34}, "Apply field and restart", Action::apply,
+        queueButton({left, y + 383, content, 34}, "Apply and restart", Action::apply,
                     valid && edited != session_.settings(), valid);
 
-        box({left, y + 391, content, 1}, line);
-        label("Overlays", left, y + 402, 20);
-        check({left, y + 432, 153, 24}, "Colliders", overlays_.shapes, cyan);
-        check({left + 157, y + 432, 159, 24}, "AABBs", overlays_.aabbs, muted);
-        check({left, y + 458, 153, 24}, "Candidates", overlays_.pairs, amber);
-        check({left + 157, y + 458, 159, 24}, "Contacts", overlays_.contacts, rose);
+        box({left, y + 431, content, 1}, line);
+        label("Overlays", left, y + 442, 20);
+        check({left, y + 472, 153, 24}, "Colliders", overlays_.shapes, cyan);
+        check({left + 157, y + 472, 159, 24}, "AABBs", overlays_.aabbs, muted);
+        check({left, y + 498, 153, 24}, "Candidates", overlays_.pairs, amber);
+        check({left + 157, y + 498, 159, 24}, "Contacts", overlays_.contacts, rose);
         const auto index = indexLabel(explorerAlgorithm_);
         if (explorerAlgorithm_ == Algorithm::bruteForce)
-            label("All-pairs scan", left + 3, y + 490, 14, muted);
+            label("All-pairs scan", left + 3, y + 530, 14, muted);
         else
-            check({left, y + 484, content, 24}, index.data(), overlays_.index, blue);
+            check({left, y + 524, content, 24}, index.data(), overlays_.index, blue);
         label(std::format("Draw caps  /  index {}  pairs {}  contacts {}",
-                         indexDrawLimit, pairDrawLimit, contactDrawLimit), left, y + 516, 11, muted);
+                         indexDrawLimit, pairDrawLimit, contactDrawLimit), left, y + 556, 11, muted);
         drawMetrics(margin, y);
         if (inspecting) drawTreeInspector(margin, y + metricsHeight + 10);
     }
@@ -946,6 +970,7 @@ private:
     Overlays overlays_;
     Algorithm explorerAlgorithm_{Algorithm::kdTree};
     SandboxSettings draft_;
+    const std::size_t threadLimit_{sandboxThreadLimit()};
     std::string seedText_{"42"}, notice_;
     std::optional<Algorithm> pendingAlgorithm_;
     std::optional<Action> pendingAction_;
@@ -958,7 +983,7 @@ private:
     std::optional<std::size_t> treePendingFocus_;
     std::size_t treeRoot_{}, treeSelection_{}, treeLeftBodies_{}, treeRightBodies_{}, treeLocalBodies_{};
     unsigned treeDepth_{}, treeMaxDepth_{};
-    bool treeSliderHeld_{}, treeNeedsFrame_{true};
+    bool treeSliderHeld_{}, threadSliderHeld_{}, treeNeedsFrame_{true};
     Color noticeColor_{cyan};
     float cinema_{}, impactTime_{}, noticeTime_{};
     bool running_{true}, freeView_{}, seedFocused_{}, muted_{}, looking_{}, singleStep_{};

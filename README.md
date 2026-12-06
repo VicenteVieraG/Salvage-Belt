@@ -109,7 +109,9 @@ The ship bounces off hazards. If a collision knocks it out of position during ex
 
 ### Algorithm Explorer
 
-Select **Brute force**, **K-d tree**, or **Sweep and prune**. Each change cold-starts the active field with the same seed, body count, density, and drift. The field stays paused at tick zero for inspection. Edit **Next run** and select **Apply field and restart** to use new settings. **Reset** reloads the active settings. The free camera is the default in the Explorer. The follow camera tracks body zero while the field runs.
+Select **Brute force**, **K-d tree**, or **Sweep and prune**. Each change cold-starts the active field with the same seed, body count, density, drift, and thread count. The field stays paused at tick zero for inspection. Edit **Next run** and select **Apply and restart** to use new settings. **Reset** reloads the active settings. The free camera is the default in the Explorer. The follow camera tracks body zero while the field runs.
+
+**CPU threads** defaults to 1. In threaded builds, drag the slider or use **−** and **+** to select any count up to the reported number of logical CPUs. Apply the setting to restart the field and confirm the active count in **Live metrics**. The count includes the main thread. Integration, broad-phase pair searches, and narrow-phase contact tests use the selected workers. Index maintenance, pair normalization, contact resolution, and rendering run on the main thread. Builds configured with `SALVAGE_ENABLE_THREADS=OFF` offer one CPU thread.
 
 The overlay checkboxes show colliders, AABBs, candidate links, contact points and normals, and the active index. Sweep and prune draws X-axis intervals. The displayed limits apply to rendering. Live timings include the cost of collision detection and the complete simulation tick as observed in the desktop process. Use the headless CLI for controlled measurements.
 

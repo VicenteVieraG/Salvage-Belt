@@ -19,10 +19,14 @@ struct SandboxSettings {
     std::size_t bodies{256};
     Density density{Density::standard};
     double drift{5}; ///< Maximum initial speed component in world units per second.
+    std::size_t workers{1}; ///< Total CPU threads, including the calling thread.
     bool operator==(const SandboxSettings&) const = default;
 };
 
-/// Field generation is identical across algorithms for the same settings.
+/// Upper bound for the Explorer's thread selector, given the build and reported CPU concurrency.
+std::size_t sandboxThreadLimit() noexcept;
+
+/// Field generation is identical across algorithms and thread counts for the same field settings.
 core::SimulationConfig sandboxConfig(const SandboxSettings& settings, core::Algorithm algorithm);
 
 struct FlightInput {

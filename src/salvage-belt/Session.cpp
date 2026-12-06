@@ -6,6 +6,9 @@
 #include <cmath>
 #include <numbers>
 #include <utility>
+#if SALVAGE_ENABLE_THREADS
+#include <thread>
+#endif
 
 namespace salvage::visual {
 namespace {
@@ -75,10 +78,19 @@ bool hazardAhead(WorldView world, const Body& ship) {
 }
 }
 
+std::size_t sandboxThreadLimit() noexcept {
+#if SALVAGE_ENABLE_THREADS
+    return std::max(1u, std::thread::hardware_concurrency());
+#else
+    return 1;
+#endif
+}
+
 core::SimulationConfig sandboxConfig(const SandboxSettings& settings, core::Algorithm algorithm) {
     SimulationConfig config;
     config.seed = settings.seed;
     config.algorithm = algorithm;
+    config.workers = settings.workers;
     FieldSettings field;
     field.asteroids = settings.bodies - settings.bodies / 3;
     field.debris = settings.bodies / 3;
@@ -185,11 +197,7 @@ void RescueMission::step(Simulation& simulation, const FlightInput& input) {
 Session::Session() : simulation_(sandboxConfig(sandboxSettings_, Algorithm::kdTree)) {}
 
 void Session::startSandbox(const SandboxSettings& settings, Algorithm algorithm) {
-    if (!mission_ && settings == sandboxSettings_) {
-        simulation_.restartWith(algorithm, simulation_.config().workers);
-    } else {
-        simulation_.reset(sandboxConfig(settings, algorithm));
-    }
+    simulation_.reset(sandboxConfig(settings, algorithm));
     sandboxSettings_ = settings;
     mission_.reset();
     resetClock();

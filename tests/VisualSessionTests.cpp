@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 
 using namespace salvage::core;
 using namespace salvage::visual;
@@ -104,6 +105,61 @@ TEST_CASE("Explorer average FPS uses full frame durations and resets between run
     REQUIRE(session.averageFps() == Approx(25));
     session.restart();
     REQUIRE(session.averageFps() == 0);
+}
+
+TEST_CASE("Explorer thread changes preserve the seeded field and restart the run") {
+    Session session;
+    auto field = session.settings();
+    REQUIRE(field.workers == 1);
+    REQUIRE(sandboxThreadLimit() >= 1);
+    session.stepOnce();
+
+#if SALVAGE_ENABLE_THREADS
+    const auto serial = session.simulation().snapshot();
+    const auto serialMetrics = session.simulation().metrics();
+    session.setPaused(false);
+    session.recordFrame(0.01);
+
+    field.workers = 3;
+    session.startSandbox(field, Algorithm::kdTree);
+    REQUIRE(session.paused());
+    REQUIRE(session.settings() == field);
+    REQUIRE(session.simulation().config().workers == field.workers);
+    REQUIRE(session.simulatedSeconds() == 0);
+    REQUIRE(session.wallClockSeconds() == 0);
+    REQUIRE(session.averageFps() == 0);
+    REQUIRE(session.simulation().metrics().totalPairsExamined == 0);
+
+    session.stepOnce();
+    const auto parallel = session.simulation().snapshot();
+    REQUIRE(parallel.candidates == serial.candidates);
+    REQUIRE(parallel.bodies.size() == serial.bodies.size());
+    REQUIRE(session.simulation().metrics().detection.pairsExamined == serialMetrics.detection.pairsExamined);
+    for (std::size_t i = 0; i < parallel.bodies.size(); ++i) {
+        REQUIRE(parallel.bodies[i].getPosition() == serial.bodies[i].getPosition());
+        REQUIRE(parallel.bodies[i].getVelocity() == serial.bodies[i].getVelocity());
+    }
+
+    session.startSandbox(session.settings(), Algorithm::sweepAndPrune);
+    REQUIRE(session.simulation().config().workers == field.workers);
+    session.restart();
+    REQUIRE(session.simulation().config().workers == field.workers);
+    session.startRescue();
+    REQUIRE(session.simulation().config().workers == 1);
+    session.startSandbox(session.settings(), Algorithm::sweepAndPrune);
+    REQUIRE(session.simulation().config().workers == field.workers);
+
+    field.workers = 1;
+    session.startSandbox(field, Algorithm::bruteForce);
+    REQUIRE(session.simulation().config().workers == 1);
+#else
+    REQUIRE(sandboxThreadLimit() == 1);
+    field.workers = 2;
+    REQUIRE_THROWS_AS(session.startSandbox(field, Algorithm::kdTree), std::invalid_argument);
+    REQUIRE(session.settings().workers == 1);
+    REQUIRE(session.simulation().config().workers == 1);
+    REQUIRE(session.simulation().metrics().stepIndex == 1);
+#endif
 }
 
 TEST_CASE("A rescue ship bounces through the shared contact solver") {
