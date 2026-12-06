@@ -12,7 +12,7 @@ using namespace salvage::core;
 using namespace salvage::visual;
 using Catch::Approx;
 
-TEST_CASE("Explorer cold starts keep the field identical and clear the tick clock") {
+TEST_CASE("Explorer cold starts keep the field identical and clear both clocks") {
     Session session;
     const SandboxSettings field{std::numeric_limits<std::uint64_t>::max(), 128, Density::dense, 10};
     constexpr std::array algorithms{Algorithm::kdTree, Algorithm::bruteForce, Algorithm::sweepAndPrune};
@@ -26,7 +26,9 @@ TEST_CASE("Explorer cold starts keep the field identical and clear the tick cloc
         REQUIRE(session.simulation().config().algorithm == algorithm);
         REQUIRE(session.simulation().config().seed == field.seed);
         REQUIRE(session.simulatedSeconds() == 0);
+        REQUIRE(session.wallClockSeconds() == 0);
         REQUIRE(session.simulation().metrics().stepIndex == 0);
+        REQUIRE(session.simulation().metrics().totalPairsExamined == 0);
         REQUIRE(session.simulation().candidates().empty());
 
         const auto actual = session.simulation().world().bodies;
@@ -43,24 +45,65 @@ TEST_CASE("Explorer cold starts keep the field identical and clear the tick cloc
         }
         session.advance(1);
         REQUIRE(session.simulation().metrics().stepIndex == 0);
+        REQUIRE(session.wallClockSeconds() == 0);
         session.stepOnce();
         REQUIRE(session.simulation().metrics().stepIndex == 1);
         REQUIRE(session.simulatedSeconds() == Approx(1.0 / 120));
+        const auto tick = session.simulation().metrics();
+        REQUIRE(tick.totalPairsExamined == tick.detection.pairsExamined);
+        const auto stepTime = session.wallClockSeconds();
+        REQUIRE(stepTime > 0);
         session.setPaused(false);
         session.stepOnce();
         REQUIRE(session.simulation().metrics().stepIndex == 1);
         session.advance(1.0 / 60);
         REQUIRE(session.simulation().metrics().stepIndex == 3);
+        session.setPaused(true);
+        const auto pausedTime = session.wallClockSeconds();
+        REQUIRE(pausedTime > stepTime);
+        session.advance(1);
+        REQUIRE(session.wallClockSeconds() == pausedTime);
+        session.setPaused(false);
+        REQUIRE(session.wallClockSeconds() >= pausedTime);
     }
     session.restart();
     REQUIRE(session.paused());
     REQUIRE(session.simulation().metrics().stepIndex == 0);
+    REQUIRE(session.wallClockSeconds() == 0);
     REQUIRE(session.simulation().config().algorithm == Algorithm::sweepAndPrune);
     session.startRescue();
     session.startSandbox(field, Algorithm::kdTree);
     const auto regenerated = session.simulation().world().bodies;
     for (std::size_t i = 0; i < regenerated.size(); ++i)
         REQUIRE(regenerated[i].getPosition() == initial.bodies[i].getPosition());
+}
+
+TEST_CASE("Explorer average FPS uses full frame durations and resets between runs") {
+    Session session;
+    session.recordFrame(0.01);
+    REQUIRE(session.averageFps() == 0);
+
+    session.setPaused(false);
+    session.recordFrame(0.01);
+    session.recordFrame(0.19);
+    REQUIRE(session.averageFps() == Approx(10));
+
+    session.setPaused(true);
+    session.stepOnce();
+    session.recordFrame(0.5);
+    REQUIRE(session.averageFps() == Approx(10));
+
+    session.setPaused(false);
+    session.recordFrame(0.04);
+    REQUIRE(session.averageFps() == Approx(12.5));
+
+    session.startSandbox(session.settings(), Algorithm::bruteForce);
+    REQUIRE(session.averageFps() == 0);
+    session.setPaused(false);
+    session.recordFrame(0.04);
+    REQUIRE(session.averageFps() == Approx(25));
+    session.restart();
+    REQUIRE(session.averageFps() == 0);
 }
 
 TEST_CASE("A rescue ship bounces through the shared contact solver") {
@@ -81,9 +124,9 @@ TEST_CASE("A rescue ship bounces through the shared contact solver") {
     REQUIRE_FALSE(mission.takeEvents().impact);
 }
 
-TEST_CASE("The largest dense Explorer preset checks all 4096 bodies") {
+TEST_CASE("The largest dense Explorer preset checks all 32768 bodies") {
     Session session;
-    constexpr std::size_t count = 4096;
+    constexpr std::size_t count = 32768;
     session.startSandbox({42, count, Density::dense, 10}, Algorithm::bruteForce);
     REQUIRE(session.simulation().world().bodies.size() == count);
     session.stepOnce();

@@ -19,6 +19,8 @@ class KDTree final : public IBroadPhase {
         unsigned axis{};
         double split{};
     };
+
+    // KD-Tree Flattened Representation with Depth-First Preorder Storage
     std::vector<BodyId> ids_;
     std::vector<Node> nodes_;
 

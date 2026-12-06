@@ -204,9 +204,11 @@ ftxui::Element metricsView(const core::SimulationMetrics& m, const std::deque<co
         timeRow("  Narrow phase", d.narrowPhase), timeRow("Resolution", m.resolution)
     }));
     auto work = panel(" Collision work ", vbox({
-        countRow("Examined", d.pairsExamined), countRow("Raw candidates", d.rawCandidates),
+        countRow(wide ? "AABB tests (tick)" : "AABB/tick", d.pairsExamined),
+        field(wide ? "AABB tests total" : "AABB total", std::to_string(m.totalPairsExamined)),
+        countRow("Raw candidates", d.rawCandidates),
         countRow("Unique pairs", d.uniqueCandidates), countRow("Contacts", d.contacts),
-        separator(), countRow("Index (B)", d.indexBytes), countRow("Pair buffer (B)", d.pairBufferBytes),
+        countRow("Index (B)", d.indexBytes), countRow("Pair buffer (B)", d.pairBufferBytes),
         field("Run peak (B)", std::to_string(m.peakCollisionBufferBytes))
     }));
     return vbox({hbox({timings | flex, work | flex}),

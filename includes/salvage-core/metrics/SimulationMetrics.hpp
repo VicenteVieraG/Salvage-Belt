@@ -21,6 +21,7 @@ struct SimulationMetrics {
     Duration integration{}, resolution{}, totalStep{};
     DetectionMetrics detection{};
     std::size_t peakCollisionBufferBytes{}; ///< Run maximum sampled index + pair buffer capacity.
+    std::uint64_t totalPairsExamined{}; ///< Body-pair AABB tests accumulated by the active algorithm since reset.
 };
 
 }

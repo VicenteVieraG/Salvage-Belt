@@ -163,6 +163,7 @@ TEST_CASE("Switching algorithms indexes the current bodies and continues from th
     const auto before = simulation.metrics();
     const auto* storage = simulation.world().bodies.data();
     REQUIRE(frame.contacts.size() == 1);
+    REQUIRE(before.totalPairsExamined == 1);
 
     simulation.setAlgorithm(Algorithm::sweepAndPrune);
     REQUIRE(simulation.config().algorithm == Algorithm::sweepAndPrune);
@@ -170,6 +171,7 @@ TEST_CASE("Switching algorithms indexes the current bodies and continues from th
     REQUIRE(simulation.world().bodies.data() == storage);
     REQUIRE(simulation.metrics().generation == before.generation);
     REQUIRE(simulation.metrics().totalStep == before.totalStep);
+    REQUIRE(simulation.metrics().totalPairsExamined == 0);
     sameState(simulation.snapshot(), frame);
     const auto intervals = simulation.debug().intervals;
     REQUIRE(intervals.size() == frame.bodies.size());
@@ -187,10 +189,16 @@ TEST_CASE("Switching algorithms indexes the current bodies and continues from th
     sameState(simulation.snapshot(), frame);
     for (auto algorithm : {Algorithm::sweepAndPrune, Algorithm::kdTree, Algorithm::bruteForce}) {
         simulation.setAlgorithm(algorithm);
+        const auto accumulated = simulation.metrics().totalPairsExamined;
+        REQUIRE(accumulated == (algorithm == Algorithm::bruteForce ? 1 : 0));
         reference.step();
         simulation.step();
         sameState(simulation.snapshot(), reference.snapshot());
+        const auto current = simulation.metrics();
+        REQUIRE(current.totalPairsExamined == accumulated + current.detection.pairsExamined);
     }
+    simulation.reset();
+    REQUIRE(simulation.metrics().totalPairsExamined == 0);
 }
 
 TEST_CASE("Detection-only ticks integrate and report contacts without applying impulses or corrections") {

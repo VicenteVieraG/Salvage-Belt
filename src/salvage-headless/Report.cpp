@@ -62,6 +62,7 @@ Json sampleRecord(const Options& o, const core::SimulationMetrics& m, std::size_
             {"detection_s", d.total.count()}, {"integration_s", o.replay ? Json(nullptr) : Json(m.integration.count())},
             {"resolution_s", o.replay ? Json(nullptr) : Json(m.resolution.count())},
             {"total_step_s", o.replay ? Json(nullptr) : Json(m.totalStep.count())}, {"pairs_examined", d.pairsExamined},
+            {"total_pairs_examined", m.totalPairsExamined},
             {"raw_candidates", d.rawCandidates}, {"unique_candidates", d.uniqueCandidates}, {"contacts", d.contacts},
             {"candidate_reduction", ratio(possiblePairs - candidates, possiblePairs)},
             {"false_positive_fraction", ratio(static_cast<double>(d.uniqueCandidates - d.contacts), candidates)},

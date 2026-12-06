@@ -6,6 +6,7 @@
 
 #include "salvage-core/simulation/Simulation.hpp"
 
+#include <chrono>
 #include <numbers>
 #include <optional>
 
@@ -88,20 +89,30 @@ public:
     void setPaused(bool paused) noexcept;
     void stepOnce(const FlightInput& input = {});
     void advance(double frameSeconds, const FlightInput& input = {});
+    void recordFrame(double frameSeconds) noexcept; ///< Record the full duration of a rendered frame while running.
 
     const core::Simulation& simulation() const noexcept { return simulation_; }
     const SandboxSettings& settings() const noexcept { return sandboxSettings_; }
     double simulatedSeconds() const noexcept;
+    double wallClockSeconds() const noexcept; ///< Elapsed running time plus time spent executing manual ticks.
+    double averageFps() const noexcept; ///< Run average across completed frames, or zero before the first sample.
     RescueMission* mission() noexcept { return mission_ ? &*mission_ : nullptr; }
     bool paused() const noexcept { return paused_; }
 
 private:
+    using Clock = std::chrono::steady_clock;
+
+    void resetClock() noexcept;
     void tick(const FlightInput& input);
 
     SandboxSettings sandboxSettings_;
     core::Simulation simulation_;
     std::optional<RescueMission> mission_;
+    Clock::time_point resumedAt_{};
+    Clock::duration elapsedWallTime_{};
     double accumulator_{};
+    double totalFrameSeconds_{};
+    std::uint64_t renderedFrames_{};
     bool paused_{true};
 };
 

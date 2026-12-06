@@ -192,23 +192,36 @@ void Session::startSandbox(const SandboxSettings& settings, Algorithm algorithm)
     }
     sandboxSettings_ = settings;
     mission_.reset();
-    setPaused(true);
+    resetClock();
 }
 
 void Session::startRescue() {
     simulation_.reset(rescueConfig());
     mission_.emplace();
-    setPaused(true);
+    resetClock();
 }
 
 void Session::restart() {
     simulation_.reset();
     if (mission_) mission_.emplace();
-    setPaused(true);
+    resetClock();
+}
+
+void Session::resetClock() noexcept {
+    paused_ = true;
+    accumulator_ = 0;
+    elapsedWallTime_ = {};
+    totalFrameSeconds_ = 0;
+    renderedFrames_ = 0;
 }
 
 void Session::setPaused(bool paused) noexcept {
-    paused_ = paused;
+    if (paused != paused_) {
+        const auto now = Clock::now();
+        if (paused) elapsedWallTime_ += now - resumedAt_;
+        else resumedAt_ = now;
+        paused_ = paused;
+    }
     accumulator_ = 0;
 }
 
@@ -218,7 +231,10 @@ void Session::tick(const FlightInput& input) {
 }
 
 void Session::stepOnce(const FlightInput& input) {
-    if (paused_) tick(input);
+    if (!paused_) return;
+    const auto start = Clock::now();
+    tick(input);
+    elapsedWallTime_ += Clock::now() - start;
 }
 
 void Session::advance(double frameSeconds, const FlightInput& input) {
@@ -231,8 +247,23 @@ void Session::advance(double frameSeconds, const FlightInput& input) {
     }
 }
 
+void Session::recordFrame(double frameSeconds) noexcept {
+    if (paused_ || !(frameSeconds > 0) || !std::isfinite(frameSeconds)) return;
+    totalFrameSeconds_ += frameSeconds;
+    ++renderedFrames_;
+}
+
+double Session::averageFps() const noexcept {
+    return renderedFrames_ ? static_cast<double>(renderedFrames_) / totalFrameSeconds_ : 0;
+}
+
 double Session::simulatedSeconds() const noexcept {
     return static_cast<double>(simulation_.metrics().stepIndex) * simulation_.config().fixedStep;
+}
+
+double Session::wallClockSeconds() const noexcept {
+    const auto runningTime = paused_ ? Clock::duration::zero() : Clock::now() - resumedAt_;
+    return core::Duration(elapsedWallTime_ + runningTime).count();
 }
 
 }

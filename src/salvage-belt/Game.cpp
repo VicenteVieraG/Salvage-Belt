@@ -29,13 +29,13 @@ constexpr float footerHeight = 54;
 constexpr float margin = 24;
 constexpr float explorerPanelWidth = 348;
 constexpr float metricsWidth = 306;
-constexpr float metricsHeight = 373;
+constexpr float metricsHeight = 380;
 constexpr Vector3 up{0, 1, 0};
 constexpr float radiansToDegrees = 180.0f / std::numbers::pi_v<float>;
 constexpr std::array algorithms{Algorithm::bruteForce, Algorithm::kdTree, Algorithm::sweepAndPrune};
 constexpr std::array<const char*, 3> algorithmLabels{"Brute force", "K-d tree", "Sweep and prune"};
 constexpr std::array<const char*, 3> densityLabels{"Sparse", "Standard", "Dense"};
-constexpr std::array<std::size_t, 7> bodyCounts{64, 128, 256, 512, 1024, 2048, 4096};
+constexpr std::array<std::size_t, 10> bodyCounts{64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768};
 constexpr std::array<double, 4> driftSpeeds{0, 2, 5, 10};
 
 enum class Action { menu, rescue, explore, pause, tick, reset, camera, apply, mute, quit };
@@ -214,6 +214,7 @@ public:
             drawNotice();
         }
         EndDrawing();
+        if (screen_ == Screen::sandbox) session_.recordFrame(GetFrameTime());
 
         if (treePendingFocus_) focusTreeNode(*std::exchange(treePendingFocus_, std::nullopt));
         if (pendingAlgorithm_) {
@@ -626,23 +627,33 @@ private:
         constexpr float width = metricsWidth;
         card({x, y, width, metricsHeight});
         label("Live metrics", x + 15, y + 12, 22);
-        label("Latest tick  /  " + std::to_string(GetFPS()) + " FPS", x + 15, y + 41, 14, muted);
-        box({x + 15, y + 64, width - 30, 1}, line);
-        float row = y + 76;
+        rightLabel(std::format("Live {} FPS", GetFPS()), x + width - 15, y + 10, 14, cyan);
+        const auto averageFps = session_.averageFps();
+        rightLabel(averageFps > 0 ? std::format("Avg {:.1f} FPS", averageFps) : "Avg FPS  -",
+                   x + width - 15, y + 25, 14, muted);
+        box({x + 15, y + 42, width - 30, 1}, line);
+        float row = y + 52;
         auto item = [&](const char* name, const std::string& value, Color accent = palette::text) {
             label(name, x + 15, row, 14, muted);
             rightLabel(value, x + width - 15, row, 14, accent);
-            row += 20;
+            row += 17;
         };
         auto microseconds = [](core::Duration time) { return std::format("{:.1f} us", time.count() * 1e6); };
         const auto settings = session_.settings();
+        const auto simulated = session_.simulatedSeconds();
+        const auto elapsed = session_.wallClockSeconds();
         item("Algorithm", algorithmLabel(simulation.config().algorithm), cyan);
-        item("Tick / time", std::format("{} / {:.2f} s", metrics.stepIndex, session_.simulatedSeconds()), cyan);
+        item("Tick", std::to_string(metrics.stepIndex), cyan);
+        item("Simulated time", std::format("{:.3f} s", simulated));
+        item("Wall-clock time", elapsed > 0 && elapsed < 0.001 ? "<0.001 s" : std::format("{:.3f} s", elapsed));
+        item("Real-time factor", elapsed > 0 ? std::format("{:.2f}x", simulated / elapsed) : "-", cyan);
+        row += 6;
         item("Bodies", std::to_string(simulation.world().bodies.size()));
-        item("AABB pairs tested", std::to_string(d.pairsExamined));
+        item("AABB tests this tick", std::to_string(d.pairsExamined));
+        item("AABB tests accumulated", std::to_string(metrics.totalPairsExamined));
         item("Candidates (raw / unique)", std::format("{} / {}", d.rawCandidates, d.uniqueCandidates), amber);
         item("Confirmed contacts", std::to_string(d.contacts), rose);
-        row += 7;
+        row += 6;
         item("Index setup", microseconds(metrics.initialization));
         item("Index maintenance", microseconds(d.maintenance));
         item("Pair search / normalize", std::format("{:.1f} / {:.1f} us", d.search.count() * 1e6, d.normalization.count() * 1e6));
@@ -964,7 +975,6 @@ int runGame(Screen startScreen) {
     }
     SetWindowMinSize(1120, 716);
     SetExitKey(KEY_NULL);
-    SetTargetFPS(60);
     int result = 0;
     try {
         const std::string root = std::string(GetApplicationDirectory()) + "assets/";

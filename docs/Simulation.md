@@ -8,9 +8,13 @@ The default step is 1/120 s and gravity is zero. Bounds define the initial place
 
 Generation uses `splitmix64-per-body-v1`. A body stream starts at the mixed value of the seed plus its dense ID. It draws the collider extents, velocity components, inverse mass, and position, in that order. The integer-to-double conversion uses the upper 53 bits and scales them by 2⁻⁵³. A stable ID-ordered placement pass redraws only the position of each rejected body until its AABB is disjoint from all previously accepted AABBs or the attempt budget is exhausted. Initial field generation is repeatable across worker counts on the same build.
 
-The visual Explorer offers 64–4,096 bodies. One third of the bodies, rounded down, are debris. The initial cubic volume grows with body count within each density setting. Drift sets the component speed range and the actual initial velocity comes from the seeded draw. Applying settings or changing algorithms builds a new world and index, clears result buffers and metrics, and pauses at tick zero. The selected overlays stay available. For every simulation body, the Colliders overlay draws its collision shape and the AABBs overlay draws its outer bounding box. The index, candidate, and contact overlays have drawing limits.
+The visual Explorer offers body counts from 64 to 32,768, doubling at each preset. One third of the bodies, rounded down, are debris. The initial cubic volume grows with body count within each density setting. Drift sets the component speed range and the actual initial velocity comes from the seeded draw. Applying settings or changing algorithms builds a new world and index, clears result buffers and metrics, and pauses at tick zero. The selected overlays stay available. For every simulation body, the Colliders overlay draws its collision shape and the AABBs overlay draws its outer bounding box. The index, candidate, and contact overlays have drawing limits.
 
-The visual session advances at most eight fixed ticks' worth of frame time after a stall. The desktop app uses the last tick's cost to reduce the number of catch-up ticks when the scene gets expensive. Simulation time can fall behind wall time. Pausing discards accumulated wall time. Single-step executes one configured tick. The CLI executes its configured number of ticks directly.
+The desktop app renders without an application FPS cap. The visual session advances at most eight fixed ticks' worth of frame time after a stall. The desktop app uses the last tick's cost to reduce the number of catch-up ticks when the scene gets expensive. Pausing clears the pending tick accumulator. Single-step executes one configured tick. The CLI executes its configured number of ticks directly.
+
+The Explorer shows simulated time as completed ticks multiplied by the fixed step. Wall-clock time measures elapsed time while the run is active, including rendering and stalls, plus time spent executing manual steps. Both clocks reset with the field. The real-time factor divides simulated time by wall-clock time. A value of 1.00x means the simulation is keeping pace with real time.
+
+Average FPS is the number of frames completed while the Explorer runs divided by their combined duration, including slow frames. Pausing freezes the average. A cold restart clears it.
 
 ## Colliders and response
 
@@ -29,6 +33,8 @@ The sequential solver applies up to 16 velocity passes and eight positional pass
 | Sweep and prune | Keeps the order of X intervals between ticks. Checks whether the order changed before sorting by minimum X and body ID. The scan stops when the next minimum exceeds the current maximum, so coincident ends reach the full AABB test. |
 
 The headless oracle tests exact contacts for every unordered pair independently of the three broad phases. In simulation mode it checks the resolved state as well. Spatial hash grid, dynamic BVH, and WebAssembly are planned extensions.
+
+Salvage Belt and Salvage Analytics show the latest tick's body-pair AABB tests and the active algorithm's accumulated total. Each call to the AABB overlap test counts once. Index construction, traversal, and pruning contribute to the broad-phase timings. Analytics retains separate totals when switching algorithms live. A cold restart clears the counts. Benchmark repetitions count from their first warmup tick, and older reports can show a running total over their recorded measurements.
 
 ## Distant ring rendering
 

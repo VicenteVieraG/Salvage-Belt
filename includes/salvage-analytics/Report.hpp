@@ -29,6 +29,8 @@ struct Sample {
     std::uint64_t tick;
     double seconds, detectionSeconds;
     std::uint64_t examined, candidates, contacts;
+    std::optional<std::uint64_t> totalExamined;
+    std::uint64_t measuredExamined{};
 };
 
 struct ReportRun {

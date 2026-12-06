@@ -12,12 +12,12 @@ from tempfile import TemporaryDirectory
 from AnalyticsTerminal import expect, full_frame, mouse_at, resize_frame, terminal
 
 
-def check_report(executable, path, case, mode):
+def check_report(executable, path, cases, mode, has_totals=True):
     with terminal(executable, "--report", path) as master:
         frame = expect(master, b"o Open report").decode()
         scope = "detection_s" if mode == "replay" else "total_step_s"
         assert ("Replay · detection time" if mode == "replay" else "Simulation · total step time") in frame
-        for variant in case["variants"]:
+        for variant in cases[0]["variants"]:
             timing = variant["summary"][scope]
             speedup = variant["summary"]["speedup_vs_brute_force"]
             columns = [variant["algorithm"], str(variant["workers"]), f'{1e6 * timing["median"]:.2f}',
@@ -29,6 +29,15 @@ def check_report(executable, path, case, mode):
         expect(master, b"aligned")
         os.write(master, b"\r")
         expect(master, b"Repetition 1/2")
+        os.write(master, b"\x1b[B")
+        detail = "\n".join(resize_frame(master, 81))
+        samples = cases[1]["variants"][0]["runs"][0]["samples"]
+        assert f'AABB tests (tick)  {samples[1]["pairs_examined"]}' in detail
+        if has_totals:
+            assert f'AABB tests (total)  {samples[1]["total_pairs_examined"]}' in detail
+        else:
+            measured = sum(s["pairs_examined"] for s in samples[:2])
+            assert f"AABB tests (measured)  {measured}" in detail
         os.write(master, b"\x1b")
         expect(master, b"Algorithm")
 
@@ -97,9 +106,25 @@ def main(executable, producer, threaded):
             subprocess.run(args, check=True, capture_output=True)
             doc = json.loads(report.read_bytes())
             for path in (report, ticks):
-                check_report(executable, path, doc["cases"][0], mode)
+                check_report(executable, path, doc["cases"], mode)
         test_open_from_live(executable, ticks)
         test_report_mouse(executable, ticks)
+
+        legacy_report, legacy_ticks = root / "legacy.json", root / "legacy.csv"
+        for case in doc["cases"]:
+            for variant in case["variants"]:
+                for run in variant["runs"]:
+                    for sample in run["samples"]:
+                        del sample["total_pairs_examined"]
+        legacy_report.write_text(json.dumps(doc))
+        with ticks.open(newline="") as source, legacy_ticks.open("w", newline="") as out:
+            reader = csv.DictReader(source)
+            writer = csv.DictWriter(out, fieldnames=[f for f in reader.fieldnames if f != "total_pairs_examined"],
+                                    extrasaction="ignore")
+            writer.writeheader()
+            writer.writerows(reader)
+        for path in (legacy_report, legacy_ticks):
+            check_report(executable, path, doc["cases"], "replay", has_totals=False)
 
         # Preserve failed variants, including quoted errors in CSV and absent summaries.
         variant = doc["cases"][0]["variants"][0]

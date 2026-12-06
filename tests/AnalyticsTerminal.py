@@ -127,15 +127,18 @@ def main(executable):
             frame = resize_frame(master, 81 if len(frame[0]) == 80 else 80)
             return "\n".join(frame)
 
-        assert re.search(r"Examined +10│", after(b"n"))
+        screen = after(b"n")
+        assert re.search(r"AABB tests \(tick\) +10│", screen) and re.search(r"AABB tests total +10│", screen)
         mouse_at(master, frame, "3 Sweep and prune")
         screen = after()
-        assert "Tick 1 " in screen and re.search(r"Examined +—│", screen)
+        assert "Tick 1 " in screen and re.search(r"AABB tests \(tick\) +—│", screen)
+        assert re.search(r"AABB tests total +0│", screen)
         screen = after(b"n")
-        assert "Tick 2 " in screen and int(re.search(r"Examined +(\d+)│", screen)[1]) < 10
-        assert "Tick 2 " in after(b"1")
-        assert re.search(r"Examined +10│", after(b"n"))
-        assert re.search(r"Examined +10│", after(b"1"))  # Selecting the active algorithm keeps its measurements.
+        assert "Tick 2 " in screen and int(re.search(r"AABB tests \(tick\) +(\d+)│", screen)[1]) < 10
+        screen = after(b"1")
+        assert "Tick 2 " in screen and re.search(r"AABB tests total +10│", screen)
+        assert re.search(r"AABB tests total +20│", after(b"n"))
+        assert re.search(r"AABB tests \(tick\) +10│", after(b"1"))  # Reselecting keeps the latest step.
 
         mouse_at(master, frame, "5 bodies")
         assert "Set body count" in after()
@@ -159,6 +162,7 @@ def main(executable):
         assert "Body #2 · Box" in after(b"]")
         screen = after(b"b8192\r")
         assert "8192 bodies" in screen and "Tick 0 " in screen
+        assert re.search(r"AABB tests total +0│", after(b"\t"))
 
     with terminal(executable, "--bodies", "5") as master:
         frame = full_frame(master)
@@ -199,6 +203,10 @@ def main(executable):
         expect(master, b"Running benchmark")
         os.write(master, b"\x1b")
         expect(master, b"Salvage Analytics")
+        os.write(master, b"1n")
+        frame = "\n".join(resize_frame(master, 44, 20))
+        assert re.search(r"AABB/tick +33550336│", frame), frame
+        assert re.search(r"AABB total +33550336│", frame), frame
 
 
 if __name__ == "__main__":

@@ -146,7 +146,10 @@ private:
                 report_.protocol.repetitions, s.tick, tick_ + 1, run.samples.size())) | color(Color::CyanLight));
             if (!report_.protocol.replay) rows.push_back(text(" Total step    " + micros(s.seconds) + " µs"));
             rows.push_back(text(" Detection     " + micros(s.detectionSeconds) + " µs"));
-            rows.push_back(text(std::format(" Examined {}   Candidates {}   Contacts {}", s.examined, s.candidates, s.contacts)));
+            rows.push_back(text(std::format(" AABB tests (tick)  {}", s.examined)));
+            rows.push_back(text(std::format(" AABB tests ({})  {}", s.totalExamined ? "total" : "measured",
+                                            s.totalExamined.value_or(s.measuredExamined))));
+            rows.push_back(text(std::format(" Candidates {}   Contacts {}", s.candidates, s.contacts)));
         }
         return vbox(std::move(rows));
     }

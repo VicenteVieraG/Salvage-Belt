@@ -123,17 +123,22 @@ void replay(const RunSettings& options, const Variant& variant, Trial& trial, co
     strategy->update({ref.initial});
     trial.initialization = Clock::now() - start;
     auto peak = strategy->indexBytes();
+    std::uint64_t totalPairsExamined{};
     for (std::size_t i = 0; i < ref.frames.size() && !stop.stop_requested(); ++i) {
         const auto& frame = ref.frames[i];
         const auto detection = detect({frame.detectionInput}, *strategy, executor);
         const auto& metrics = detection.metrics;
         peak = std::max(peak, metrics.indexBytes + metrics.pairBufferBytes);
         if (validate) checkPairs(i + 1, frame, detection.candidates, detection.contacts, ref.initial.size());
-        else if (i >= options.warmup) {
-            auto& sample = trial.samples.emplace_back();
-            sample.stepIndex = i + 1;
-            sample.detection = metrics;
-            sample.peakCollisionBufferBytes = peak;
+        else {
+            totalPairsExamined += metrics.pairsExamined;
+            if (i >= options.warmup) {
+                auto& sample = trial.samples.emplace_back();
+                sample.stepIndex = i + 1;
+                sample.detection = metrics;
+                sample.peakCollisionBufferBytes = peak;
+                sample.totalPairsExamined = totalPairsExamined;
+            }
         }
     }
 }

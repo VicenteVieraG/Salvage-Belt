@@ -2,6 +2,7 @@
 #include "salvage-core/execution/Executor.hpp"
 
 #include <algorithm>
+#include <array>
 #include <stdexcept>
 
 namespace salvage::core {
@@ -27,6 +28,7 @@ struct Simulation::Run {
     std::vector<Body> next;
     std::unique_ptr<IBroadPhase> strategy;
     DetectionResult detection;
+    std::array<std::uint64_t, static_cast<std::size_t>(Algorithm::sweepAndPrune) + 1> pairsExaminedByAlgorithm{};
 
     explicit Run(SimulationConfig config)
         : settings(validated(std::move(config))), executor(settings.workers),
@@ -89,6 +91,7 @@ void Simulation::step(std::span<const BodyInput> inputs) {
     auto& metrics = run.metrics;
     ++metrics.stepIndex;
     metrics.detection = run.detection.metrics;
+    run.pairsExaminedByAlgorithm[static_cast<std::size_t>(config.algorithm)] += metrics.detection.pairsExamined;
     metrics.integration = integrated - start;
     metrics.resolution = config.response == Response::resolveContacts ? resolved - detected : Duration{};
     metrics.peakCollisionBufferBytes = std::max(metrics.peakCollisionBufferBytes,
@@ -100,7 +103,11 @@ const SimulationConfig& Simulation::config() const noexcept { return run_->setti
 WorldView Simulation::world() const noexcept { return run_->world.view(); }
 std::span<const CollisionPair> Simulation::candidates() const noexcept { return run_->detection.candidates; }
 std::span<const Contact> Simulation::contacts() const noexcept { return run_->detection.contacts; }
-SimulationMetrics Simulation::metrics() const noexcept { return run_->metrics; }
+SimulationMetrics Simulation::metrics() const noexcept {
+    auto metrics = run_->metrics;
+    metrics.totalPairsExamined = run_->pairsExaminedByAlgorithm[static_cast<std::size_t>(run_->settings.algorithm)];
+    return metrics;
+}
 BroadPhaseDebug Simulation::debug() const { return run_->strategy->debug(); }
 
 SimulationSnapshot Simulation::snapshot() const {

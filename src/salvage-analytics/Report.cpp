@@ -68,10 +68,11 @@ ReportVariant variantInfo(const auto& row) {
     return v;
 }
 
-Sample sample(const auto& row, bool replay) {
+Sample sample(const auto& row, bool replay, bool hasTotal) {
     const auto detection = number<double>(row, "detection_s");
     return {count(row, "tick"), replay ? detection : number<double>(row, "total_step_s"), detection,
-            count(row, "pairs_examined"), count(row, "unique_candidates"), count(row, "contacts")};
+            count(row, "pairs_examined"), count(row, "unique_candidates"), count(row, "contacts"),
+            hasTotal ? std::optional{count(row, "total_pairs_examined")} : std::nullopt};
 }
 
 const Json::array_t& array(const Json& value, const char* key) {
@@ -98,7 +99,8 @@ SavedReport readJson(std::istream& in) {
                 auto& run = v.runs.emplace_back(ReportRun{count(trial, "repetition"), {}});
                 const auto& samples = array(trial, "samples");
                 run.samples.reserve(samples.size());
-                for (const auto& tick : samples) run.samples.push_back(sample(tick, report.protocol.replay));
+                for (const auto& tick : samples)
+                    run.samples.push_back(sample(tick, report.protocol.replay, tick.contains("total_pairs_examined")));
             }
         }
     }
@@ -119,8 +121,9 @@ SavedReport readCsv(std::istream& in) {
     csv::CSVFormat format;
     format.delimiter(',').header_row(0).variable_columns(csv::VariableColumnPolicy::THROW);
     csv::CSVReader reader(in, format);
-    require(std::ranges::contains(reader.get_col_names(), std::string("schema_version")),
-            "Expected a salvage-headless JSON or CSV report");
+    const auto columns = reader.get_col_names();
+    require(std::ranges::contains(columns, std::string("schema_version")), "Expected a salvage-headless JSON or CSV report");
+    const bool hasTotal = std::ranges::contains(columns, std::string("total_pairs_examined"));
     SavedReport report;
     csv::CSVRow row;
     while (reader.read_row(row)) {
@@ -144,7 +147,7 @@ SavedReport readCsv(std::istream& in) {
         const auto rep = count(row, "repetition");
         auto& run = group(v.runs, [rep](const auto& r) { return r.repetition == rep; },
                           [rep] { return ReportRun{rep, {}}; });
-        run.samples.push_back(sample(row, settings.replay));
+        run.samples.push_back(sample(row, settings.replay, hasTotal));
     }
     return report;
 }
@@ -161,10 +164,13 @@ void finishCase(ReportCase& scene, const ReportProtocol& p, bool reconstructTimi
             require(run.repetition == i + 1 && run.samples.size() == p.steps, "Incomplete benchmark repetition");
             if (reconstructTiming) std::ranges::sort(run.samples, {}, &Sample::tick);
             double sum{};
+            std::uint64_t measuredExamined{};
             for (std::size_t j = 0; j < run.samples.size(); ++j) {
-                const auto& s = run.samples[j];
+                auto& s = run.samples[j];
                 require(s.tick > p.warmup && s.tick - p.warmup == j + 1, "Missing or duplicate benchmark tick");
                 sum += s.seconds;
+                measuredExamined += s.examined;
+                s.measuredExamined = measuredExamined;
             }
             means.push_back(sum / run.samples.size());
         }
@@ -245,7 +251,7 @@ std::optional<SavedReport> generateBenchmark(const core::SimulationConfig& confi
             for (const auto& sample : trial.samples) {
                 const auto& d = sample.detection;
                 run.samples.push_back({sample.stepIndex, sample.totalStep.count(), d.total.count(), d.pairsExamined,
-                                       d.uniqueCandidates, d.contacts});
+                                       d.uniqueCandidates, d.contacts, sample.totalPairsExamined});
             }
         }
         scene.variants.push_back(std::move(entry));
